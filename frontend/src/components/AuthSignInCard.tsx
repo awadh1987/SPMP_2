@@ -32,6 +32,11 @@ import {
   getAuthToken,
   setAuthToken,
 } from "../utils/authSession.ts";
+import {
+  resolvePlatformLogo,
+  resolveStoreLogo,
+  useStoreBranding,
+} from "../utils/storeBranding.tsx";
 
 export interface LoginSuccessPayload {
   access_token: string;
@@ -97,6 +102,7 @@ export const AuthSignInCard: React.FC<AuthSignInCardProps> = ({
     localDbTelemetry,
     setOfflineArchModalOpen,
   } = spmp;
+  const storeBranding = useStoreBranding(storeMode ? activeStore.slug : null);
 
   const [mode, setMode] = useState<Mode>("signin");
   const [identifier, setIdentifier] = useState(
@@ -392,13 +398,19 @@ export const AuthSignInCard: React.FC<AuthSignInCardProps> = ({
               {storeMode ? (
                 <StoreLogo
                   name={tr(lang, activeStore.nameAr, activeStore.nameEn)}
-                  imageUrl={activeStore.logoDataUrl || activeStore.logoUrl}
+                  imageUrl={resolveStoreLogo(activeStore, storeBranding)}
                   className="w-12 h-12 text-base"
                 />
               ) : (
-                <span className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-slate-900 dark:bg-[#071310] border border-emerald-600/50 font-mono text-sm font-extrabold text-emerald-400">
-                  SPMP
-                </span>
+                <StoreLogo
+                  name={tr(
+                    lang,
+                    spmp.state.platformConfig.platformBrandAr,
+                    spmp.state.platformConfig.platformBrandEn
+                  )}
+                  imageUrl={resolvePlatformLogo(spmp.state.platformConfig)}
+                  className="w-12 h-12 text-base"
+                />
               )}
             </div>
             <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
@@ -981,7 +993,7 @@ export const StandardGlobalLoginShell: React.FC<{ scope: "global" | "store" }> =
           />
         </button>
         {demoRolesOpen && (
-          <div className="px-3.5 pb-3 pt-1.5 border-t border-slate-200 dark:border-[#1c382f] grid grid-cols-2 gap-1.5">
+          <div className="px-3.5 pb-3 pt-1.5 border-t border-slate-200 dark:border-[#1c382f] grid grid-cols-1 sm:grid-cols-2 gap-1.5">
             {STAFF_ROLES.map((role) => (
               <button
                 key={role.id}
@@ -1001,7 +1013,7 @@ export const StandardGlobalLoginShell: React.FC<{ scope: "global" | "store" }> =
       </div>
 
       {/* Workshop Buyer Client Portal Link */}
-      <div className="pt-2 border-t border-slate-200 dark:border-[#193229] flex items-center justify-between gap-3">
+      <div className="pt-2 border-t border-slate-200 dark:border-[#193229] flex flex-wrap items-center justify-between gap-3">
         <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
           {tr(
             lang,

@@ -68,12 +68,17 @@ import {
   normalizePartCode,
   tr,
 } from "../utils/formatters.ts";
-import { StoreBrandBanner, useStoreBranding } from "../utils/storeBranding.tsx";
+import {
+  resolveStoreLogo,
+  StoreBrandBanner,
+  useStoreBranding,
+} from "../utils/storeBranding.tsx";
 import {
   buildOrderWhatsAppUrl,
   buildPartWhatsAppUrl,
   buildQuoteWhatsAppUrl,
   buildReceiptWhatsAppUrl,
+  buildStorePublicOrigin,
   buildWhatsAppHref,
 } from "../utils/whatsappShare.ts";
 
@@ -161,9 +166,10 @@ export const StoreClientPortalShell: React.FC = () => {
 
   const activeClient = getActiveWorkshopClient(activeStore.slug);
   const storeBranding = useStoreBranding(activeStore?.slug || "sanaa-auto-parts");
-  const storeLogoUrl = storeBranding.logoUrl || activeStore.logoDataUrl || activeStore.logoUrl;
+  const storeLogoUrl = resolveStoreLogo(activeStore, storeBranding);
   const storeWaPhone =
     storeBranding.whatsapp || activeStore.whatsapp || storeBranding.phone || activeStore.phone;
+  const portalPublicUrl = buildStorePublicOrigin(activeStore.slug, "portal");
 
   const [guestTopTab, setGuestTopTab] = useState<GuestTopTab>("auth");
   const [guestAuthTab, setGuestAuthTab] = useState<GuestAuthSubTab>("login");
@@ -1200,6 +1206,22 @@ export const StoreClientPortalShell: React.FC = () => {
               </button>
             )}
 
+            <a
+              href={buildWhatsAppHref(
+                storeWaPhone,
+                lang === "ar"
+                  ? `${storeBranding.brandNameAr || activeStore.nameAr} — بوابة العملاء\n${portalPublicUrl}`
+                  : `${storeBranding.brandNameEn || activeStore.nameEn} — Client Portal\n${portalPublicUrl}`
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={tr(lang, "مشاركة رابط بوابة العملاء عبر واتساب", "Share Client Portal on WhatsApp")}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-600/40 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 hover:border-emerald-600 transition-colors whitespace-nowrap shrink-0 font-semibold"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{tr(lang, "واتساب", "WhatsApp")}</span>
+            </a>
+
             <button
               type="button"
               onClick={() => navigateTo("hub", activeStore.slug)}
@@ -1287,9 +1309,9 @@ export const StoreClientPortalShell: React.FC = () => {
               </div>
             ) : (
               <div className="max-w-2xl mx-auto space-y-5">
-                <div className="rounded-2xl border border-slate-200 dark:border-[#1b362d] bg-white dark:bg-[#0c1b16] p-6 sm:p-7 space-y-5">
+                <div className="rounded-2xl border border-slate-200 dark:border-[#1b362d] bg-white dark:bg-[#0c1b16] p-4 sm:p-7 space-y-5">
                   {/* 3-Way Auth Sub-Tabs: Login | Register | Forgot PIN */}
-                  <div className="p-1 rounded-xl bg-slate-100 dark:bg-[#08130f] border border-slate-200 dark:border-[#1f3c32] grid grid-cols-3 gap-1 text-xs font-bold">
+                  <div className="p-1 rounded-xl bg-slate-100 dark:bg-[#08130f] border border-slate-200 dark:border-[#1f3c32] grid grid-cols-1 sm:grid-cols-3 gap-1 text-xs font-bold">
                     <button
                       type="button"
                       onClick={() => {
@@ -1545,8 +1567,8 @@ export const StoreClientPortalShell: React.FC = () => {
                           storeWaPhone,
                           tr(
                             lang,
-                            `مرحباً ${activeStore.nameAr}، أرجو إعادة تعيين رمز PIN لحساب ورشتنا في بوابة العملاء.`,
-                            `Hello ${activeStore.nameEn}, please reset our workshop portal PIN.`
+                            `مرحباً ${activeStore.nameAr}، أرجو إعادة تعيين رمز PIN لحساب ورشتنا في بوابة العملاء:\n${portalPublicUrl}`,
+                            `Hello ${activeStore.nameEn}, please reset our workshop portal PIN:\n${portalPublicUrl}`
                           )
                         )}
                         target="_blank"
@@ -2437,7 +2459,7 @@ export const StoreClientPortalShell: React.FC = () => {
                       placeholder={tr(lang, "اسم القطعة المطلوبة *", "Requested Part Name *")}
                       className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#08130f]"
                     />
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <input
                         type="text"
                         dir="ltr"
@@ -2455,13 +2477,13 @@ export const StoreClientPortalShell: React.FC = () => {
                         className="px-3 py-2 rounded-lg border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#08130f] font-mono"
                       />
                     </div>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <input
                         type="text"
                         value={rfqVinNotes}
                         onChange={(e) => setRfqVinNotes(e.target.value)}
                         placeholder={tr(lang, "رقم الشاصي VIN", "17-char VIN / Serial")}
-                        className="col-span-2 px-3 py-2 rounded-lg border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#08130f]"
+                        className="sm:col-span-2 px-3 py-2 rounded-lg border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#08130f]"
                       />
                       <input
                         type="number"
@@ -2703,7 +2725,7 @@ export const StoreClientPortalShell: React.FC = () => {
                       </select>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <input
                         type="number"
                         step="0.01"
@@ -2712,7 +2734,7 @@ export const StoreClientPortalShell: React.FC = () => {
                         value={payAmount}
                         onChange={(e) => setPayAmount(e.target.value)}
                         placeholder={tr(lang, "المبلغ *", "Amount *")}
-                        className="col-span-2 px-3 py-2 rounded-lg border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#08130f] font-mono"
+                        className="sm:col-span-2 px-3 py-2 rounded-lg border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#08130f] font-mono"
                       />
                       <select
                         value={payCurrency}

@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Globe,
   MapPin,
+  Menu,
   MessageCircle,
   Moon,
   RotateCcw,
@@ -19,8 +20,18 @@ import { PartSchematicSvg } from "../components/PartSchematicSvg.tsx";
 import { SpmpGoogleMapsHub } from "../components/SpmpGoogleMapsHub.tsx";
 import { HeaderStandaloneAndThemeControls } from "../components/UniversalOperationsKit.tsx";
 import { useSpmp } from "../context/SpmpContext.tsx";
-import { StoreBrandBanner, useStoreBranding } from "../utils/storeBranding.tsx";
-import { buildPartWhatsAppUrl } from "../utils/whatsappShare.ts";
+import {
+  resolvePlatformLogo,
+  resolveStoreLogo,
+  StoreBrandBanner,
+  useStoreBranding,
+} from "../utils/storeBranding.tsx";
+import {
+  buildPartWhatsAppUrl,
+  buildPlatformWhatsAppUrl,
+  buildStorePublicOrigin,
+  buildWhatsAppHref,
+} from "../utils/whatsappShare.ts";
 import {
   isPartInPlatformMarketplace,
   isPartInStoreMarketplace,
@@ -52,7 +63,21 @@ export const MarketplaceAndStorefrontShell: React.FC = () => {
 
   const isStorefront = activeShell === "storefront";
   const storeBranding = useStoreBranding(isStorefront ? activeStore.slug : null);
-  const storeLogoUrl = (isStorefront && storeBranding.logoUrl) || activeStore.logoUrl;
+  const storeLogoUrl = resolveStoreLogo(activeStore, storeBranding);
+  const platformLogoUrl = resolvePlatformLogo(state.platformConfig);
+  const whatsappShareHref = isStorefront
+    ? buildWhatsAppHref(
+        storeBranding.whatsapp || activeStore.whatsapp || storeBranding.phone || activeStore.phone,
+        lang === "ar"
+          ? `${storeBranding.brandNameAr || activeStore.nameAr}\n${storeBranding.taglineAr || activeStore.taglineAr}\n${buildStorePublicOrigin(activeStore.slug, "store")}`
+          : `${storeBranding.brandNameEn || activeStore.nameEn}\n${storeBranding.taglineEn || activeStore.taglineEn}\n${buildStorePublicOrigin(activeStore.slug, "store")}`
+      )
+    : buildPlatformWhatsAppUrl({
+        lang,
+        brandAr: state.platformConfig.platformBrandAr,
+        brandEn: state.platformConfig.platformBrandEn,
+        targetPhone: state.platformConfig.supportWhatsapp || state.platformConfig.supportPhone,
+      });
 
   // Dual-Path Search & Fitment Filters (car-part.com & sparepartsportal.com style)
   const [searchQuery, setSearchQuery] = useState("");
@@ -65,6 +90,7 @@ export const MarketplaceAndStorefrontShell: React.FC = () => {
   const [inspectedPart, setInspectedPart] = useState<PartRecord | null>(null);
   const [orderCheckOpen, setOrderCheckOpen] = useState<boolean>(false);
   const [showMapsLocator, setShowMapsLocator] = useState<boolean>(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
 
   const visibleStores = useMemo(
     () => state.stores.filter((s) => s.isActive && (isStorefront || s.marketplaceOptIn)),
@@ -179,27 +205,37 @@ export const MarketplaceAndStorefrontShell: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-[#071410] text-slate-900 dark:text-emerald-50">
-      {/* Strict 3-Zone Top Bar Contract */}
+      {/* Responsive 3-Zone Top Bar */}
       <header
         className="border-b border-slate-200 dark:border-[#18332a] bg-white dark:bg-[#0a1a15]"
         style={isStorefront && storeBranding.primaryColor ? { borderTop: `3px solid ${storeBranding.primaryColor}` } : undefined}
       >
-        <div className="max-w-[1380px] mx-auto flex items-center justify-between gap-8 px-6 py-4">
-          {/* Zone 1: Single text element Brand / Store wordmark */}
+        <div className="max-w-[1380px] mx-auto flex items-center justify-between gap-3 md:gap-8 px-4 sm:px-6 py-3 sm:py-4">
+          {/* Zone 1: Brand / Store wordmark */}
           <a
             href={isStorefront ? `#/store/${activeStore.slug}` : "#/marketplace"}
             onClick={(e) => {
               e.preventDefault();
               navigateTo(isStorefront ? "storefront" : "marketplace", activeStore.slug);
             }}
-            className="text-lg font-bold tracking-tight text-slate-900 dark:text-emerald-50 whitespace-nowrap shrink-0"
+            className="text-sm sm:text-lg font-bold tracking-tight text-slate-900 dark:text-emerald-50 min-w-0"
           >
-            {isStorefront ? (
-              <span className="inline-flex items-center gap-2.5">
-                <StoreLogo name={tr(lang, activeStore.nameAr, activeStore.nameEn)} imageUrl={storeLogoUrl} className="w-9 h-9" />
-                <span>{tr(lang, activeStore.nameAr, activeStore.nameEn)}</span>
+            <span className="inline-flex items-center gap-2 sm:gap-2.5 max-w-full">
+              <StoreLogo
+                name={
+                  isStorefront
+                    ? tr(lang, activeStore.nameAr, activeStore.nameEn)
+                    : tr(lang, state.platformConfig.platformBrandAr, state.platformConfig.platformBrandEn)
+                }
+                imageUrl={isStorefront ? storeLogoUrl : platformLogoUrl}
+                className="w-8 h-8 sm:w-9 sm:h-9 shrink-0"
+              />
+              <span className="truncate">
+                {isStorefront
+                  ? tr(lang, activeStore.nameAr, activeStore.nameEn)
+                  : tr(lang, "سوق قطع الغيار — SPMP", "SPMP Spare Parts Marketplace")}
               </span>
-            ) : tr(lang, "سوق قطع الغيار — SPMP", "SPMP Spare Parts Marketplace")}
+            </span>
           </a>
 
           {/* Zone 2: 4 concise single-line navigation links */}
@@ -266,59 +302,193 @@ export const MarketplaceAndStorefrontShell: React.FC = () => {
             )}
           </nav>
 
-          {/* Theme, Language & Cart Controls */}
-          <div className="flex items-center gap-2 shrink-0 text-xs">
-            <HeaderStandaloneAndThemeControls />
-            <button
-              type="button"
-              onClick={() => setShowMapsLocator((v) => !v)}
-              className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border font-semibold transition-colors whitespace-nowrap ${
-                showMapsLocator
-                  ? "border-emerald-600 bg-emerald-600 text-white"
-                  : "border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#0e221c] hover:border-emerald-600 text-slate-700 dark:text-slate-200"
-              }`}
-            >
-              <MapPin className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{tr(lang, "الخريطة", "Map")}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-              className="p-2 rounded-lg border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#0e221c] hover:border-emerald-600 text-slate-700 dark:text-slate-200 transition-colors"
-              title={tr(lang, "تبديل المظهر", "Toggle Theme")}
-            >
-              {theme === "dark" ? (
-                <Sun className="w-3.5 h-3.5 text-amber-400" />
-              ) : (
-                <Moon className="w-3.5 h-3.5 text-slate-600" />
-              )}
-            </button>
+          {/* Zone 3: Theme, Language & Cart Controls */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 text-xs">
+            <div className="hidden sm:flex items-center gap-2">
+              <HeaderStandaloneAndThemeControls />
+              <button
+                type="button"
+                onClick={() => setShowMapsLocator((v) => !v)}
+                className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border font-semibold transition-colors whitespace-nowrap ${
+                  showMapsLocator
+                    ? "border-emerald-600 bg-emerald-600 text-white"
+                    : "border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#0e221c] hover:border-emerald-600 text-slate-700 dark:text-slate-200"
+                }`}
+              >
+                <MapPin className="w-3.5 h-3.5" />
+                <span className="hidden lg:inline">{tr(lang, "الخريطة", "Map")}</span>
+              </button>
+              <a
+                href={whatsappShareHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={tr(lang, "مشاركة الرابط عبر واتساب", "Share link on WhatsApp")}
+                className="p-2 rounded-lg border border-emerald-600/40 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 hover:border-emerald-600 transition-colors"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+              </a>
+              <button
+                type="button"
+                onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+                className="p-2 rounded-lg border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#0e221c] hover:border-emerald-600 text-slate-700 dark:text-slate-200 transition-colors"
+                title={tr(lang, "تبديل المظهر", "Toggle Theme")}
+              >
+                {theme === "dark" ? (
+                  <Sun className="w-3.5 h-3.5 text-amber-400" />
+                ) : (
+                  <Moon className="w-3.5 h-3.5 text-slate-600" />
+                )}
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setLang(lang === "ar" ? "en" : "ar")}
-              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#0e221c] hover:border-emerald-600 text-slate-700 dark:text-slate-200 font-semibold transition-colors whitespace-nowrap"
-            >
-              <Globe className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span>{lang === "ar" ? "English" : "العربية"}</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => setLang(lang === "ar" ? "en" : "ar")}
+                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#0e221c] hover:border-emerald-600 text-slate-700 dark:text-slate-200 font-semibold transition-colors whitespace-nowrap"
+              >
+                <Globe className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>{lang === "ar" ? "English" : "العربية"}</span>
+              </button>
+            </div>
 
             <button
               type="button"
               onClick={() => setCartDrawerOpen(true)}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               <ShoppingBag className="w-4 h-4" />
-              <span>{tr(lang, "سلة الطلبات", "Order Cart")}</span>
+              <span className="hidden sm:inline">{tr(lang, "سلة الطلبات", "Order Cart")}</span>
               <span className="font-mono tabular-nums">({relevantCartCount})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-expanded={mobileMenuOpen}
+              aria-label={tr(lang, "القائمة", "Menu")}
+              className="md:hidden min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#0e221c] text-slate-700 dark:text-slate-200"
+            >
+              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
           </div>
         </div>
+
+        {/* Mobile Navigation Sheet */}
+        {mobileMenuOpen && (
+          <div className="md:hidden border-t border-slate-200 dark:border-[#18332a] bg-white dark:bg-[#0a1a15] px-4 py-3 space-y-2.5 text-xs">
+            <div className="grid grid-cols-2 gap-2 font-semibold">
+              <a
+                href="#catalog-grid"
+                onClick={() => setMobileMenuOpen(false)}
+                className="min-h-[44px] px-3 py-2 rounded-lg border border-slate-200 dark:border-[#214237] bg-slate-50 dark:bg-[#0e221c] inline-flex items-center justify-center"
+              >
+                {isStorefront
+                  ? tr(lang, "كتالوج المتجر", "Store Catalog")
+                  : tr(lang, "البحث والتوافق", "Parts Catalog")}
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setOrderCheckOpen(true);
+                }}
+                className="min-h-[44px] px-3 py-2 rounded-lg border border-slate-200 dark:border-[#214237] bg-slate-50 dark:bg-[#0e221c] inline-flex items-center justify-center"
+              >
+                {tr(lang, "فحص حالة طلب", "Order Status")}
+              </button>
+              {isStorefront ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      navigateTo("portal", activeStore.slug);
+                    }}
+                    className="min-h-[44px] px-3 py-2 rounded-lg border border-emerald-600/45 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 inline-flex items-center justify-center"
+                  >
+                    {tr(lang, "بوابة عملاء المتجر", "Client Portal")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      navigateTo("hub", activeStore.slug);
+                    }}
+                    className="min-h-[44px] px-3 py-2 rounded-lg border border-slate-200 dark:border-[#214237] bg-slate-50 dark:bg-[#0e221c] inline-flex items-center justify-center"
+                  >
+                    {tr(lang, "بوابة المنشأة", "Store Hub")}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <a
+                    href="#marketplace-stores"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="min-h-[44px] px-3 py-2 rounded-lg border border-slate-200 dark:border-[#214237] bg-slate-50 dark:bg-[#0e221c] inline-flex items-center justify-center"
+                  >
+                    {tr(lang, "جميع المتاجر", "All Stores")}
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      navigateTo("landing");
+                    }}
+                    className="min-h-[44px] px-3 py-2 rounded-lg border border-slate-200 dark:border-[#214237] bg-slate-50 dark:bg-[#0e221c] inline-flex items-center justify-center"
+                  >
+                    {tr(lang, "الرئيسية للمنصة", "Platform Home")}
+                  </button>
+                </>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-[#18332a]">
+              <div className="flex items-center gap-1.5">
+                <HeaderStandaloneAndThemeControls />
+                <button
+                  type="button"
+                  onClick={() => setShowMapsLocator((v) => !v)}
+                  className="min-h-[40px] px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-[#214237] inline-flex items-center gap-1 font-semibold"
+                >
+                  <MapPin className="w-3.5 h-3.5" />
+                  <span>{tr(lang, "الخريطة", "Map")}</span>
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <a
+                  href={whatsappShareHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[40px] px-2.5 py-1.5 rounded-lg border border-emerald-600/40 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1 font-bold"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>WhatsApp</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+                  className="min-h-[40px] p-2 rounded-lg border border-slate-300 dark:border-[#214237]"
+                >
+                  {theme === "dark" ? (
+                    <Sun className="w-3.5 h-3.5 text-amber-400" />
+                  ) : (
+                    <Moon className="w-3.5 h-3.5 text-slate-600" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLang(lang === "ar" ? "en" : "ar")}
+                  className="min-h-[40px] px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-[#214237] font-semibold"
+                >
+                  {lang === "ar" ? "EN" : "ع"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </header>
 
       {/* Storefront Banner OR Standalone Marketplace Header */}
       <section className="border-b border-slate-200 dark:border-[#18332a] bg-white dark:bg-[#091813]">
-        <div className="max-w-[1380px] mx-auto px-6 py-8 space-y-6">
+        <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
           {isStorefront && <StoreBrandBanner branding={storeBranding} lang={lang} />}
           {isStorefront ? (
             <div className="flex flex-wrap items-start justify-between gap-6">
@@ -528,7 +698,7 @@ export const MarketplaceAndStorefrontShell: React.FC = () => {
       </section>
 
       {/* Catalog Grid */}
-      <section id="catalog-grid" className="max-w-[1380px] mx-auto px-6 py-10 space-y-6">
+      <section id="catalog-grid" className="max-w-[1380px] mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6">
         {showMapsLocator && (
           <SpmpGoogleMapsHub
             scope={isStorefront ? "store" : "platform"}
@@ -725,7 +895,7 @@ export const MarketplaceAndStorefrontShell: React.FC = () => {
           id="marketplace-stores"
           className="border-t border-slate-200 dark:border-[#18332a] bg-white dark:bg-[#091813]"
         >
-          <div className="max-w-[1380px] mx-auto px-6 py-14 space-y-6">
+          <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-10 sm:py-14 space-y-6">
             <div className="space-y-1">
               <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-emerald-50">
                 {tr(lang, "دليل جميع المتاجر المعتمدة", "All Participating Spare Parts Stores")}
@@ -755,8 +925,8 @@ export const MarketplaceAndStorefrontShell: React.FC = () => {
                         <span>{st.defaultCurrency}</span>
                       </div>
                       <h3 className="text-lg font-bold text-slate-900 dark:text-emerald-50 flex items-center gap-2">
-                        <StoreLogo name={tr(lang, st.nameAr, st.nameEn)} imageUrl={st.logoUrl} className="w-10 h-10" />
-                        <span>{tr(lang, st.nameAr, st.nameEn)}</span>
+                        <StoreLogo name={tr(lang, st.nameAr, st.nameEn)} imageUrl={resolveStoreLogo(st)} className="w-10 h-10 shrink-0" />
+                        <span className="truncate">{tr(lang, st.nameAr, st.nameEn)}</span>
                       </h3>
                       <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                         {tr(lang, st.taglineAr, st.taglineEn)}

@@ -1,29 +1,36 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Bell,
   Building2,
   Check,
+  ChevronDown,
+  ChevronLeft,
   ClipboardCheck,
   Compass,
   CreditCard,
   Database,
   FileText,
   Globe,
+  HardDrive,
+  Home,
   KeyRound,
   LayoutGrid,
   Lock,
+  LogOut,
   Menu,
+  MessageSquare,
   Moon,
   Palette,
   Plus,
   RefreshCw,
   RotateCcw,
-  Save,
-  Send,
+  Search,
   ShieldCheck,
   Sliders,
   Sparkles,
   Sun,
   Trash2,
+  TrendingUp,
   UserRoundCog,
   Users,
   X,
@@ -34,6 +41,9 @@ import {
   ChangePasswordForm,
   type LoginSuccessPayload,
 } from "../components/AuthSignInCard.tsx";
+import { AdminBackupsRecoveryPanel } from "../components/admin/AdminBackupsRecoveryPanel.tsx";
+import { AdminCommunicationsHub } from "../components/admin/AdminCommunicationsHub.tsx";
+import { AdminOnboardingAndWorkspacesHub } from "../components/admin/AdminOnboardingAndWorkspacesHub.tsx";
 import { StoreLogo, UserAvatar } from "../components/BrandImages.tsx";
 import { ProcessingModal, type ProcessingStatus } from "../components/ProcessingModal.tsx";
 import { SpmpGoogleMapsHub } from "../components/SpmpGoogleMapsHub.tsx";
@@ -60,6 +70,7 @@ import {
   setAuthToken,
   useAuthToken,
 } from "../utils/authSession.ts";
+import { HoverRevealSidebar } from "../components/HoverRevealSidebar.tsx";
 import {
   formatDateTimeDdMmYyyy,
   formatMoney,
@@ -67,19 +78,67 @@ import {
   labelVertical,
   tr,
 } from "../utils/formatters.ts";
+import {
+  refreshStoreBranding,
+  resolvePlatformFavicon,
+  resolvePlatformLogo,
+  WhatsAppBrandPreviewCard,
+} from "../utils/storeBranding.tsx";
+import { buildPlatformPublicOrigin, buildStorePublicOrigin } from "../utils/whatsappShare.ts";
+import {
+  IdentityThemeSelector,
+  getIdentityThemeMeta,
+  normalizeIdentityTheme,
+} from "../utils/identityThemes.ts";
 
 const ADMIN_ROLES = ["PLATFORM_ADMIN", "SUPER_ADMIN", "OPS_SUPPORT"];
 
 type AdminSectionId =
   | "platform_overview"
   | "all_stores"
-  | "platform_users"
-  | "landing_studio"
-  | "plans_quotas"
   | "approvals_drafts"
+  | "platform_users"
+  | "plans_quotas"
+  | "communications_logs"
+  | "backups_recovery"
+  | "landing_studio"
   | "geo_maps"
   | "offline_native_arch"
-  | "audit_log";
+  | "audit_log"
+  | "my_profile_security"
+  | "onboarding_workspaces";
+
+const TAB_QUERY_MAP: Record<string, AdminSectionId> = {
+  OVERVIEW: "platform_overview",
+  STORES: "all_stores",
+  APPROVALS: "approvals_drafts",
+  USERS: "platform_users",
+  BILLING: "plans_quotas",
+  COMMUNICATIONS: "communications_logs",
+  BACKUPS: "backups_recovery",
+  STUDIO: "landing_studio",
+  MAPS: "geo_maps",
+  OFFLINE: "offline_native_arch",
+  AUDIT: "audit_log",
+  PROFILE: "my_profile_security",
+  ONBOARDING: "onboarding_workspaces",
+};
+
+const SECTION_TO_TAB_QUERY: Record<AdminSectionId, string> = {
+  platform_overview: "OVERVIEW",
+  all_stores: "STORES",
+  approvals_drafts: "APPROVALS",
+  platform_users: "USERS",
+  plans_quotas: "BILLING",
+  communications_logs: "COMMUNICATIONS",
+  backups_recovery: "BACKUPS",
+  landing_studio: "STUDIO",
+  geo_maps: "MAPS",
+  offline_native_arch: "OFFLINE",
+  audit_log: "AUDIT",
+  my_profile_security: "PROFILE",
+  onboarding_workspaces: "ONBOARDING",
+};
 
 interface GlobalSessionRow {
   session_id: string;
@@ -113,21 +172,43 @@ export const PlatformAdminShell: React.FC = () => {
     updatePlanDefinition,
     reviewPaymentProof,
     resetSampleData,
-    accentTheme,
-    setAccentTheme,
+    adminAccentTheme,
+    setAdminAccentTheme,
+    setPlatformAccentTheme,
+    setStoreAccentTheme,
     glowIntensity,
     setGlowIntensity,
     updatePlatformStudioConfig,
     resetPlatformStudioConfig,
-    saveOperationalDraft,
-    submitOperationalApproval,
     localDbTelemetry,
     showToast,
   } = useSpmp();
 
-  const [section, setSection] = useState<AdminSectionId>("platform_overview");
+  const [section, setSectionState] = useState<AdminSectionId>(() => {
+    if (typeof window !== "undefined") {
+      const q = new URLSearchParams(window.location.search).get("tab")?.toUpperCase();
+      if (q && TAB_QUERY_MAP[q]) return TAB_QUERY_MAP[q];
+    }
+    return "all_stores";
+  });
+
+  const setSection = useCallback((next: AdminSectionId) => {
+    setSectionState(next);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.set("tab", SECTION_TO_TAB_QUERY[next]);
+      window.history.replaceState({}, "", `${url.pathname}?${url.searchParams.toString()}`);
+    }
+  }, []);
+
   const [adminGateNotice, setAdminGateNotice] = useState("");
-  const [sidebarVisible, setSidebarVisible] = useState<boolean>(true);
+  const [sidebarPinned, setSidebarPinned] = useState<boolean>(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false);
+  const [secondaryGroupOpen, setSecondaryGroupOpen] = useState<boolean>(true);
+  const [userMenuOpen, setUserMenuOpen] = useState<boolean>(false);
+  const [notifOpen, setNotifOpen] = useState<boolean>(false);
+  const [quickJumpOpen, setQuickJumpOpen] = useState<boolean>(false);
+  const [quickJumpQuery, setQuickJumpQuery] = useState<string>("");
   const [panelOpen, setPanelOpen] = useState<boolean>(false);
   const [panelTab, setPanelTab] = useState<"user_profile" | "store_profile">("user_profile");
   const [procModal, setProcModal] = useState<{
@@ -155,6 +236,7 @@ export const PlatformAdminShell: React.FC = () => {
     brand_name_ar: "",
     brand_name_en: "",
     logo_url: "",
+    favicon_url: "",
     city: "",
     phone: "",
     whatsapp: "",
@@ -163,9 +245,14 @@ export const PlatformAdminShell: React.FC = () => {
     tax_or_cr_number: "",
     custom_domain: "",
     subdomain_host: "",
+    accent_theme: "emerald",
+    primary_color: "#059669",
+    secondary_color: "#0a1914",
   });
   const [avatarUploadBusy, setAvatarUploadBusy] = useState(false);
   const [logoUploadBusy, setLogoUploadBusy] = useState(false);
+  const [faviconUploadBusy, setFaviconUploadBusy] = useState(false);
+  const [platformBrandUploadBusy, setPlatformBrandUploadBusy] = useState<"" | "logo" | "favicon">("");
 
   // Landing Studio local working form synced with state.platformConfig
   const [studioForm, setStudioForm] = useState<PlatformStudioConfig>(state.platformConfig);
@@ -229,14 +316,27 @@ export const PlatformAdminShell: React.FC = () => {
 
   const loadSelectedStoreProfile = async (slugToLoad: string) => {
     if (!slugToLoad) return;
+    const localStore = state.stores.find((s) => s.slug === slugToLoad);
+    const localMeta = getIdentityThemeMeta(
+      localStore?.accentTheme,
+      "emerald",
+      localStore?.primaryColor
+    );
     try {
       const res = await fetch(`/api/v1/stores/${encodeURIComponent(slugToLoad)}/profile`);
       if (res.ok) {
         const d = await res.json();
+        const resolvedTheme = normalizeIdentityTheme(
+          typeof d.accent_theme === "string" ? d.accent_theme : localMeta.id,
+          localMeta.id,
+          typeof d.primary_color === "string" ? d.primary_color : localStore?.primaryColor
+        );
+        const resolvedMeta = getIdentityThemeMeta(resolvedTheme);
         setStoreProfileForm({
           brand_name_ar: String(d.brand_name_ar || ""),
           brand_name_en: String(d.brand_name_en || ""),
-          logo_url: String(d.logo_url || ""),
+          logo_url: String(d.logo_url || `/api/v1/brand/stores/${encodeURIComponent(slugToLoad)}/logo.svg`),
+          favicon_url: String(d.favicon_url || `/api/v1/brand/stores/${encodeURIComponent(slugToLoad)}/favicon.svg`),
           city: String(d.city || ""),
           phone: String(d.phone || ""),
           whatsapp: String(d.whatsapp || ""),
@@ -245,6 +345,9 @@ export const PlatformAdminShell: React.FC = () => {
           tax_or_cr_number: String(d.tax_or_cr_number || ""),
           custom_domain: String(d.custom_domain || ""),
           subdomain_host: String(d.subdomain_host || `${slugToLoad}.spareparts-ye.online`),
+          accent_theme: resolvedTheme,
+          primary_color: String(d.primary_color || resolvedMeta.primaryHex),
+          secondary_color: String(d.secondary_color || resolvedMeta.secondaryHex),
         });
       }
     } catch {
@@ -305,6 +408,7 @@ export const PlatformAdminShell: React.FC = () => {
       const logoUrl = String(data.logo_url || "");
       setStoreProfileForm((current) => ({ ...current, logo_url: logoUrl }));
       updateStoreBranding(selectedStoreSlugForProfile, { logoUrl });
+      refreshStoreBranding(selectedStoreSlugForProfile);
     } catch (error) {
       setProcModal({
         open: true,
@@ -314,6 +418,89 @@ export const PlatformAdminShell: React.FC = () => {
       });
     } finally {
       setLogoUploadBusy(false);
+    }
+  };
+
+  const handleStoreFaviconUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setFaviconUploadBusy(true);
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      const response = await fetch(
+        `/api/v1/stores/${encodeURIComponent(selectedStoreSlugForProfile)}/favicon`,
+        {
+          method: "POST",
+          headers: getBearerHeaders(),
+          body,
+        }
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(typeof data.detail === "string" ? data.detail : "Favicon upload failed");
+      }
+      const faviconUrl = String(data.favicon_url || "");
+      setStoreProfileForm((current) => ({ ...current, favicon_url: faviconUrl }));
+      updateStoreBranding(selectedStoreSlugForProfile, { faviconUrl });
+      refreshStoreBranding(selectedStoreSlugForProfile);
+      showToast("تم تحديث أيقونة المتجر (Favicon) وبطاقة واتساب", "Store browser tab favicon & WhatsApp card updated");
+    } catch (error) {
+      setProcModal({
+        open: true,
+        status: "error",
+        title: tr(lang, "تعذر رفع أيقونة المتجر", "Store favicon upload failed"),
+        message: error instanceof Error ? error.message : undefined,
+      });
+    } finally {
+      setFaviconUploadBusy(false);
+    }
+  };
+
+  const handlePlatformBrandUpload = async (
+    kind: "logo" | "favicon",
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setPlatformBrandUploadBusy(kind);
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      const response = await fetch(`/api/v1/platform/brand/${kind}`, {
+        method: "POST",
+        headers: getBearerHeaders(),
+        body,
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(typeof data.detail === "string" ? data.detail : "Platform brand upload failed");
+      }
+      if (kind === "logo") {
+        const nextUrl = String(data.logo_url || "");
+        setStudioForm((prev) => ({ ...prev, platformLogoUrl: nextUrl }));
+        updatePlatformStudioConfig({ platformLogoUrl: nextUrl });
+        showToast("تم تحديث الشعار الرسمي للمنصة", "Platform official logo updated");
+      } else {
+        const nextUrl = String(data.favicon_url || "");
+        setStudioForm((prev) => ({ ...prev, platformFaviconUrl: nextUrl }));
+        updatePlatformStudioConfig({ platformFaviconUrl: nextUrl });
+        showToast("تم تحديث أيقونة تبويب المنصة وبطاقة واتساب", "Platform browser tab favicon & WhatsApp card updated");
+      }
+    } catch (error) {
+      setProcModal({
+        open: true,
+        status: "error",
+        title:
+          kind === "logo"
+            ? tr(lang, "تعذر رفع شعار المنصة", "Platform logo upload failed")
+            : tr(lang, "تعذر رفع أيقونة المنصة", "Platform favicon upload failed"),
+        message: error instanceof Error ? error.message : undefined,
+      });
+    } finally {
+      setPlatformBrandUploadBusy("");
     }
   };
 
@@ -492,17 +679,31 @@ export const PlatformAdminShell: React.FC = () => {
         });
         return;
       }
-      if (storeProfileForm.brand_name_ar || storeProfileForm.brand_name_en) {
-        updateStoreBranding(selectedStoreSlugForProfile, {
-          nameAr: storeProfileForm.brand_name_ar || undefined,
-          nameEn: storeProfileForm.brand_name_en || undefined,
-          phone: storeProfileForm.phone || undefined,
-        });
-      }
+      const savedTheme = normalizeIdentityTheme(
+        storeProfileForm.accent_theme,
+        "emerald",
+        storeProfileForm.primary_color
+      );
+      const savedMeta = getIdentityThemeMeta(savedTheme);
+      updateStoreBranding(selectedStoreSlugForProfile, {
+        nameAr: storeProfileForm.brand_name_ar || undefined,
+        nameEn: storeProfileForm.brand_name_en || undefined,
+        phone: storeProfileForm.phone || undefined,
+        accentTheme: savedTheme,
+        primaryColor: storeProfileForm.primary_color || savedMeta.primaryHex,
+        secondaryColor: storeProfileForm.secondary_color || savedMeta.secondaryHex,
+      });
+      setStoreAccentTheme(
+        selectedStoreSlugForProfile,
+        savedTheme,
+        storeProfileForm.primary_color || savedMeta.primaryHex,
+        storeProfileForm.secondary_color || savedMeta.secondaryHex
+      );
+      refreshStoreBranding(selectedStoreSlugForProfile);
       setProcModal({
         open: true,
         status: "success",
-        title: tr(lang, "تم حفظ ملف المتجر والنطاق", "Store profile & domain saved"),
+        title: tr(lang, "تم حفظ ملف المتجر والهوية والنطاق", "Store profile, theme & domain saved"),
         message: `${selectedStoreSlugForProfile} · ${String(data.subdomain_host || "")}`,
       });
     } catch {
@@ -557,6 +758,7 @@ export const PlatformAdminShell: React.FC = () => {
   const [planTier, setPlanTier] = useState<PlanTierId>("pro");
   const [vertical, setVertical] = useState<PartVertical>("industrial_generator_machinery");
   const [mktOptIn, setMktOptIn] = useState<boolean>(true);
+  const [newStoreAccentTheme, setNewStoreAccentTheme] = useState<AccentThemeId>("emerald");
   const [storeSearchQuery, setStoreSearchQuery] = useState("");
 
   // Payment proof review notes
@@ -734,6 +936,40 @@ export const PlatformAdminShell: React.FC = () => {
     return Math.round(sum);
   }, [state.parts, state.stockBuckets]);
 
+  const totalPlatformGmvYer = useMemo(() => {
+    let sum = 0;
+    for (const ord of state.orders) {
+      const fx = ord.currency === "USD" ? 535 : ord.currency === "SAR" ? 142 : 1;
+      sum += (ord.totalAmount || 0) * fx;
+    }
+    for (const po of state.purchaseOrders) {
+      const fx = po.currency === "USD" ? 535 : po.currency === "SAR" ? 142 : 1;
+      sum += (po.totalAmount || 0) * fx;
+    }
+    return Math.round(sum || totalInventoryValuationYer * 0.35);
+  }, [state.orders, state.purchaseOrders, totalInventoryValuationYer]);
+
+  const activeStoresCount = useMemo(
+    () => state.stores.filter((s) => s.isActive).length,
+    [state.stores]
+  );
+
+  const verifiedCnameCount = useMemo(
+    () => state.stores.filter((s) => Boolean(s.cnameVerified || s.customDomain?.trim())).length,
+    [state.stores]
+  );
+
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") {
+        ev.preventDefault();
+        setQuickJumpOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   const filteredStores = useMemo(() => {
     const q = storeSearchQuery.trim().toLowerCase();
     if (!q) return state.stores;
@@ -810,20 +1046,26 @@ export const PlatformAdminShell: React.FC = () => {
     );
   }
 
-  const buildNewStorePayload = () => ({
-    slug: slug.trim(),
-    nameAr: nameAr.trim(),
-    nameEn: (nameEn || nameAr).trim(),
-    taglineAr: taglineAr || "متجر قطع غيار معتمد على منصة SPMP",
-    taglineEn: taglineEn || "Verified spare parts store on SPMP",
-    cityAr,
-    cityEn,
-    phone,
-    defaultCurrency: currency,
-    planTier,
-    primaryVertical: vertical,
-    marketplaceOptIn: mktOptIn,
-  });
+  const buildNewStorePayload = () => {
+    const newThemeMeta = getIdentityThemeMeta(newStoreAccentTheme);
+    return {
+      slug: slug.trim(),
+      nameAr: nameAr.trim(),
+      nameEn: (nameEn || nameAr).trim(),
+      taglineAr: taglineAr || "متجر قطع غيار معتمد على منصة SPMP",
+      taglineEn: taglineEn || "Verified spare parts store on SPMP",
+      cityAr,
+      cityEn,
+      phone,
+      defaultCurrency: currency,
+      planTier,
+      primaryVertical: vertical,
+      marketplaceOptIn: mktOptIn,
+      accentTheme: newThemeMeta.id,
+      primaryColor: newThemeMeta.primaryHex,
+      secondaryColor: newThemeMeta.secondaryHex,
+    };
+  };
 
   const handleCreateStoreDirect = (e: React.FormEvent) => {
     e.preventDefault();
@@ -838,182 +1080,291 @@ export const PlatformAdminShell: React.FC = () => {
     }
   };
 
-  const handleSaveNewStoreDraft = () => {
-    if (!nameAr.trim()) return;
-    saveOperationalDraft({
-      scope: "platform",
-      module: "platform_stores",
-      formKey: "provision_store_modal",
-      titleAr: `مسودة تأسيس متجر: ${nameAr}`,
-      titleEn: `Store Provisioning Draft: ${nameEn || slug}`,
-      summary: `${slug} · ${planTier.toUpperCase()} · ${currency}`,
-      formData: buildNewStorePayload(),
-    });
-    setCreateModalOpen(false);
-  };
-
-  const handleSubmitNewStoreForApproval = () => {
-    if (!slug.trim() || !nameAr.trim()) return;
-    submitOperationalApproval({
-      scope: "platform",
-      module: "platform_stores",
-      titleAr: `اعتماد تأسيس متجر جديد: ${nameAr} (${slug})`,
-      titleEn: `Approve New Store Provisioning: ${nameEn || nameAr} (${slug})`,
-      impactSummary: `Subdomain: ${slug}.spareparts-ye.online · Plan: ${planTier.toUpperCase()} · Currency: ${currency}`,
-      actionType: "create_store",
-      actionPayload: buildNewStorePayload(),
-    });
-    setCreateModalOpen(false);
-    setSection("approvals_drafts");
-  };
-
   const handlePublishLandingStudio = async () => {
-    updatePlatformStudioConfig(studioForm);
-    setAccentTheme(studioForm.defaultAccentTheme);
-    setGlowIntensity(studioForm.defaultGlowIntensity);
+    const nextAdminTheme = studioForm.adminAccentTheme || adminAccentTheme;
+    const mergedStudio: PlatformStudioConfig = {
+      ...studioForm,
+      adminAccentTheme: nextAdminTheme,
+    };
+    updatePlatformStudioConfig(mergedStudio);
+    setAdminAccentTheme(nextAdminTheme);
+    setPlatformAccentTheme(mergedStudio.defaultAccentTheme);
+    setGlowIntensity(mergedStudio.defaultGlowIntensity);
     try {
       await fetch("/api/v1/platform/config", {
         method: "PATCH",
         headers: { "Content-Type": "application/json", ...getBearerHeaders() },
-        body: JSON.stringify(studioForm),
+        body: JSON.stringify(mergedStudio),
       });
     } catch {
       // local IndexedDB state already updated
     }
     showToast(
-      "تم نشر إعدادات استوديو واجهة المنصة والسمات مباشرة",
-      "Published Platform Landing Studio & theme settings live"
+      "تم نشر إعدادات استوديو المنصة وهوية الإدارة العليا والسمات مباشرة",
+      "Published Platform Studio, Super Admin Identity & theme settings live"
     );
   };
 
-  const handleSaveLandingStudioDraft = () => {
-    saveOperationalDraft({
-      scope: "platform",
-      module: "landing_studio",
-      formKey: "platform_landing_studio",
-      titleAr: `مسودة تحديث استوديو الواجهة العامة (${studioForm.platformBrandAr})`,
-      titleEn: `Landing Studio Draft (${studioForm.platformBrandEn})`,
-      summary: `Accent: ${studioForm.defaultAccentTheme} · Kuraimi: ${studioForm.kuraimiAccount}`,
-      formData: studioForm as unknown as Record<string, unknown>,
-    });
-  };
-
-  const handleSubmitLandingStudioApproval = () => {
-    submitOperationalApproval({
-      scope: "platform",
-      module: "landing_studio",
-      titleAr: "اعتماد تحديث نصوص وإعدادات استوديو الواجهة العامة للمنصة",
-      titleEn: "Approve Platform Landing Page Studio & Settlement Config Update",
-      impactSummary: `${studioForm.heroTitleAr.slice(0, 60)}... · Theme: ${studioForm.defaultAccentTheme}`,
-      actionType: "update_landing_studio",
-      actionPayload: studioForm as unknown as Record<string, unknown>,
-    });
-    setSection("approvals_drafts");
-  };
-
-  const navItems: Array<{
+  const coreNavItems: Array<{
     id: AdminSectionId;
     labelAr: string;
     labelEn: string;
+    tabLabelAr: string;
+    tabLabelEn: string;
     count?: number;
     icon: React.ReactNode;
   }> = [
     {
-      id: "platform_overview",
-      labelAr: "مركز القيادة والمؤشرات",
-      labelEn: "Executive Command",
-      icon: <LayoutGrid className="w-4 h-4 shrink-0" />,
-    },
-    {
       id: "all_stores",
-      labelAr: "أسطول المتاجر والتأسيس",
-      labelEn: "Stores Fleet & Provisioning",
+      labelAr: "دليل المتاجر والمنشآت",
+      labelEn: "Stores Directory",
+      tabLabelAr: "دليل المتاجر",
+      tabLabelEn: "Stores Fleet",
       count: state.stores.length,
       icon: <Building2 className="w-4 h-4 shrink-0" />,
     },
     {
+      id: "approvals_drafts",
+      labelAr: "اعتمادات الحوكمة",
+      labelEn: "Governance Approvals",
+      tabLabelAr: "اعتمادات المنصة",
+      tabLabelEn: "Approvals",
+      count: pendingOpsApprovalsCount + pendingSaasProofs.length || undefined,
+      icon: <ShieldCheck className="w-4 h-4 shrink-0" />,
+    },
+    {
       id: "platform_users",
-      labelAr: "المستخدمون والجلسات النشطة",
-      labelEn: "Users & Global Sessions",
+      labelAr: "مستخدمو المنصة",
+      labelEn: "Platform Users",
+      tabLabelAr: "مستخدمو المنصة والمستأجرون",
+      tabLabelEn: "Platform & Tenant Users",
       count: adminUsers.length || undefined,
       icon: <Users className="w-4 h-4 shrink-0" />,
     },
     {
+      id: "plans_quotas",
+      labelAr: "طرق الدفع وفوترة المنصة",
+      labelEn: "Billing & Payment Methods",
+      tabLabelAr: "طرق دفع وفوترة المنصة",
+      tabLabelEn: "Billing & SaaS Plans",
+      icon: <CreditCard className="w-4 h-4 shrink-0" />,
+    },
+    {
+      id: "backups_recovery",
+      labelAr: "النسخ الاحتياطي والتعافي",
+      labelEn: "Backup & Disaster Recovery",
+      tabLabelAr: "النسخ الاحتياطي والتعافي",
+      tabLabelEn: "Backups & Recovery",
+      icon: <HardDrive className="w-4 h-4 shrink-0" />,
+    },
+  ];
+
+  const secondaryNavItems: Array<{
+    id: AdminSectionId;
+    labelAr: string;
+    labelEn: string;
+    tabLabelAr: string;
+    tabLabelEn: string;
+    count?: number;
+    icon: React.ReactNode;
+  }> = [
+    {
+      id: "communications_logs",
+      labelAr: "قنوات التواصل والسجلات",
+      labelEn: "Communications & Logs",
+      tabLabelAr: "بوابات التواصل والسجلات",
+      tabLabelEn: "Comms & Dispatch Logs",
+      icon: <MessageSquare className="w-4 h-4 shrink-0" />,
+    },
+    {
+      id: "audit_log",
+      labelAr: "سجل التدقيق السيادي",
+      labelEn: "Sovereign Audit Log",
+      tabLabelAr: "سجل التدقيق السيادي",
+      tabLabelEn: "Sovereign Audit",
+      count: state.auditLogs.length,
+      icon: <FileText className="w-4 h-4 shrink-0" />,
+    },
+    {
+      id: "my_profile_security",
+      labelAr: "ملفي الشخصي والأمان",
+      labelEn: "My Profile & Security",
+      tabLabelAr: "ملفي الشخصي والأمان",
+      tabLabelEn: "Profile & Security",
+      icon: <UserRoundCog className="w-4 h-4 shrink-0" />,
+    },
+    {
+      id: "onboarding_workspaces",
+      labelAr: "تسجيل وتفعيل متجر جديد",
+      labelEn: "Store Workspaces & Onboarding",
+      tabLabelAr: "مساحات المتاجر والتفعيل الفوري",
+      tabLabelEn: "Workspaces & Onboarding",
+      icon: <Sparkles className="w-4 h-4 shrink-0" />,
+    },
+    {
       id: "landing_studio",
-      labelAr: "استوديو واجهة المنصة والسمات",
-      labelEn: "Landing Studio & Themes",
+      labelAr: "استوديو واجهة المنصة",
+      labelEn: "Landing Page Studio",
+      tabLabelAr: "استوديو الواجهة",
+      tabLabelEn: "Landing Studio",
       icon: <Palette className="w-4 h-4 shrink-0" />,
     },
     {
-      id: "plans_quotas",
-      labelAr: "باقات SaaS والحصص (3 عملات)",
-      labelEn: "SaaS Plans & Quotas",
-      count: state.plans.length,
-      icon: <Sliders className="w-4 h-4 shrink-0" />,
-    },
-    {
-      id: "approvals_drafts",
-      labelAr: "الاعتمادات التشغيلية والمسودات",
-      labelEn: "Approvals, Drafts & Proofs",
-      count: pendingOpsApprovalsCount + pendingSaasProofs.length || undefined,
-      icon: <ClipboardCheck className="w-4 h-4 shrink-0" />,
-    },
-    {
       id: "geo_maps",
-      labelAr: "الخريطة الجغرافية ومسارات التوريد",
-      labelEn: "Google Maps Logistics",
+      labelAr: "الخريطة الجغرافية والتوريد",
+      labelEn: "Geo Maps & Logistics",
+      tabLabelAr: "الخريطة والتوريد",
+      tabLabelEn: "Maps & Routes",
       icon: <Compass className="w-4 h-4 shrink-0" />,
     },
     {
       id: "offline_native_arch",
-      labelAr: "العمل أوفلاين وحزم APK / EXE",
-      labelEn: "Offline DB, Sync & APK/EXE",
+      labelAr: "العمل أوفلاين و APK / EXE",
+      labelEn: "Offline DB & APK/EXE",
+      tabLabelAr: "أوفلاين و APK/EXE",
+      tabLabelEn: "Offline & Native",
       count: localDbTelemetry.queuedCount || undefined,
       icon: <Database className="w-4 h-4 shrink-0" />,
     },
     {
-      id: "audit_log",
-      labelAr: "سجل الحوكمة والتدقيق",
-      labelEn: "Governance Audit Trail",
-      count: state.auditLogs.length,
-      icon: <FileText className="w-4 h-4 shrink-0" />,
+      id: "platform_overview",
+      labelAr: "مركز القيادة والمؤشرات",
+      labelEn: "Executive Overview",
+      tabLabelAr: "المؤشرات التنفيذية",
+      tabLabelEn: "Executive Overview",
+      icon: <LayoutGrid className="w-4 h-4 shrink-0" />,
     },
   ];
 
-  const activeNav = navItems.find((n) => n.id === section) || navItems[0];
+  const navItems = [...coreNavItems, ...secondaryNavItems];
+  const horizontalTabOrder: AdminSectionId[] = [
+    "all_stores",
+    "approvals_drafts",
+    "platform_users",
+    "plans_quotas",
+    "communications_logs",
+    "backups_recovery",
+    "audit_log",
+    "my_profile_security",
+    "onboarding_workspaces",
+    "landing_studio",
+    "geo_maps",
+    "platform_overview",
+  ];
+
+  const adminDisplayName = String(
+    meData?.full_name || "SPMP Platform Super Admin"
+  );
+  const adminPhoneDisplay = String(
+    meData?.phone || state.platformConfig.supportPhone || "+967777120340"
+  );
+  const totalNotificationsCount =
+    pendingOpsApprovalsCount +
+    pendingSaasProofs.length +
+    regRequests.filter((r) => r.status === "pending").length;
+
+  const platformLogoUrl = resolvePlatformLogo(studioForm);
+  const platformFaviconUrl = resolvePlatformFavicon(studioForm);
+
+  const handleHeaderMenuToggle = () => {
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      setMobileSidebarOpen((v) => !v);
+    } else {
+      setSidebarPinned((v) => !v);
+    }
+  };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-[#071410] text-slate-900 dark:text-emerald-50 flex">
-      {/* Next-Gen Super-Admin Sidebar */}
-      {sidebarVisible && (
-        <aside className="w-68 border-e border-slate-200 dark:border-[#18332a] bg-white dark:bg-[#0a1a15] p-4 flex flex-col justify-between shrink-0">
-          <div className="space-y-4">
-            <div className="pb-3 border-b border-slate-200 dark:border-[#18332a] space-y-1">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                <ShieldCheck className="w-4 h-4 shrink-0" />
-                <span>{tr(lang, "إدارة المنصة المركزية", "Super-Admin Command Plane")}</span>
-              </div>
-              <p className="text-sm font-bold text-slate-900 dark:text-emerald-50 truncate">
-                {tr(
-                  lang,
-                  state.platformConfig.platformBrandAr,
-                  state.platformConfig.platformBrandEn
-                )}
-              </p>
-            </div>
-
-            <nav className="space-y-1">
+    <div className="min-h-screen bg-slate-50 dark:bg-[#070d17] text-slate-900 dark:text-slate-100 flex">
+      {/* Sovereign Super-Admin Hover-Reveal & Mobile Off-Canvas Sidebar */}
+      <HoverRevealSidebar
+        lang={lang}
+        variant="amber"
+        mobileOpen={mobileSidebarOpen}
+        onCloseMobile={() => setMobileSidebarOpen(false)}
+        pinned={sidebarPinned}
+        onTogglePin={() => setSidebarPinned((v) => !v)}
+        railContent={
+          <div className="flex flex-col items-center justify-between h-full w-full gap-2">
+            <div className="flex flex-col items-center gap-1.5 w-full">
+              <StoreLogo
+                name={tr(lang, studioForm.platformBrandAr, studioForm.platformBrandEn)}
+                imageUrl={platformLogoUrl}
+                className="w-9 h-9 mb-1 spmp-identity-border"
+              />
               {navItems.map((item) => {
                 const active = section === item.id;
                 return (
                   <button
                     key={item.id}
                     type="button"
+                    title={tr(lang, item.labelAr, item.labelEn)}
                     onClick={() => setSection(item.id)}
-                    className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
+                    className={`relative w-10 h-10 rounded-xl flex items-center justify-center transition-colors ${
                       active
-                        ? "bg-slate-900 text-white dark:bg-emerald-600"
-                        : "text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#112820]"
+                        ? "spmp-identity-btn shadow-xs"
+                        : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60"
+                    }`}
+                  >
+                    {item.icon}
+                    {item.count !== undefined && item.count > 0 && (
+                      <span className="absolute -top-0.5 -end-0.5 min-w-4 h-4 px-1 rounded-full spmp-identity-badge font-mono text-[9px] font-bold flex items-center justify-center tabular-nums">
+                        {item.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={() => void handlePasswordLogout()}
+              title={tr(lang, "تسجيل الخروج", "Sign Out")}
+              className="w-10 h-10 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        }
+      >
+        <div className="p-3.5 space-y-4 overflow-y-auto flex-1">
+          {/* Top Brand Identity Card */}
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-[#0f1828] p-3 flex items-center justify-between gap-2.5">
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                {tr(lang, "إدارة منصة SPMP", "SPMP Platform Admin")}
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                spareparts-ye.online · Super Admin
+              </p>
+            </div>
+            <StoreLogo
+              name={tr(lang, studioForm.platformBrandAr, studioForm.platformBrandEn)}
+              imageUrl={platformLogoUrl}
+              className="w-9 h-9 shrink-0 spmp-identity-border"
+            />
+          </div>
+
+          {/* Group 1: Core Platform Administration */}
+          <div className="space-y-1">
+            <p className="px-2.5 text-[11px] font-semibold text-slate-400 dark:text-slate-500">
+              {tr(lang, "إدارة المنصة الأساسية", "Core Platform Administration")}
+            </p>
+            <nav className="space-y-1">
+              {coreNavItems.map((item) => {
+                const active = section === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setSection(item.id);
+                      setMobileSidebarOpen(false);
+                    }}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap ${
+                      active
+                        ? "spmp-identity-btn shadow-xs"
+                        : "text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/60"
                     }`}
                   >
                     <span className="inline-flex items-center gap-2.5 min-w-0">
@@ -1031,52 +1382,152 @@ export const PlatformAdminShell: React.FC = () => {
             </nav>
           </div>
 
-          <div className="pt-3 border-t border-slate-200 dark:border-[#18332a] text-xs space-y-2">
+          {/* Group 2: Communications, Sovereign Audit & Account */}
+          <div className="space-y-1 pt-2 border-t border-slate-200 dark:border-slate-800/80">
             <button
               type="button"
-              onClick={() => navigateTo("marketplace")}
-              className="w-full py-2 px-3 rounded-xl border border-slate-200 dark:border-[#214237] hover:border-emerald-600 text-slate-700 dark:text-slate-200 font-medium text-start transition-colors"
+              onClick={() => setSecondaryGroupOpen((v) => !v)}
+              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[11px] font-semibold spmp-identity-text hover:bg-slate-100 dark:hover:bg-slate-800/50"
             >
-              {tr(lang, "فتح سوق قطع الغيار الموحد", "Open Unified Marketplace")}
+              <span>
+                {tr(lang, "التواصل والتدقيق والحساب", "Comms, Audit & Workspaces")}
+              </span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform ${
+                  secondaryGroupOpen ? "" : "-rotate-90"
+                }`}
+              />
             </button>
-            <button
-              type="button"
-              onClick={() => navigateTo("landing")}
-              className="w-full py-2 px-3 rounded-xl border border-slate-200 dark:border-[#214237] hover:border-emerald-600 text-slate-700 dark:text-slate-200 font-medium text-start transition-colors"
-            >
-              {tr(lang, "معاينة الواجهة العامة للمنصة (/)", "Preview Live Landing Page (/)")}
-            </button>
+
+            {secondaryGroupOpen && (
+              <nav className="space-y-1">
+                {secondaryNavItems.map((item) => {
+                  const active = section === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setSection(item.id);
+                        setMobileSidebarOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap ${
+                        active
+                          ? "spmp-identity-btn shadow-xs"
+                          : "text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/60"
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2.5 min-w-0">
+                        {item.icon}
+                        <span className="truncate">{tr(lang, item.labelAr, item.labelEn)}</span>
+                      </span>
+                      {item.count !== undefined && (
+                        <span className="font-mono text-[11px] tabular-nums opacity-85 shrink-0">
+                          {item.count}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileSidebarOpen(false);
+                    navigateTo("landing");
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/60 whitespace-nowrap"
+                >
+                  <Home className="w-4 h-4 shrink-0" />
+                  <span>{tr(lang, "الصفحة الرئيسية", "Main Platform Home")}</span>
+                </button>
+              </nav>
+            )}
           </div>
-        </aside>
-      )}
+        </div>
+
+        {/* Sidebar Bottom Actions: Sign Out */}
+        <div className="p-3.5 pt-3 border-t border-slate-200 dark:border-slate-800 text-xs space-y-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => void handlePasswordLogout()}
+            className="w-full py-2.5 px-3 rounded-xl border border-rose-500/40 bg-rose-500/[0.06] hover:bg-rose-500/15 text-rose-600 dark:text-rose-400 font-bold flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>{tr(lang, "تسجيل الخروج", "Sign Out")}</span>
+          </button>
+        </div>
+      </HoverRevealSidebar>
 
       {/* Main Super-Admin Viewport */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top Command Header */}
-        <header className="border-b border-slate-200 dark:border-[#18332a] bg-white dark:bg-[#0a1a15] px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs sm:text-sm min-w-0">
+        {/* Top Executive Command Bar */}
+        <header className="border-b border-slate-200 dark:border-slate-800/90 bg-white dark:bg-[#0b121e] px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2.5 relative z-30">
+          {/* Brand + Quick Navigation Links */}
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
-              onClick={() => setSidebarVisible((v) => !v)}
-              className="p-1.5 rounded-lg border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#0e221c]"
-              title={tr(lang, "إظهار/إخفاء القائمة", "Toggle Sidebar")}
+              onClick={handleHeaderMenuToggle}
+              className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0f1828] spmp-identity-border-hover transition-colors shrink-0"
+              title={tr(lang, "فتح القائمة / تثبيت القائمة الجانبية", "Open Menu / Pin Sidebar")}
             >
-              <Menu className="w-3.5 h-3.5" />
+              <Menu className="w-4 h-4" />
             </button>
-            <span className="hidden sm:inline text-slate-500 dark:text-slate-400 whitespace-nowrap">
-              {tr(lang, "إدارة المنصة", "Super-Admin")}
-            </span>
-            <span className="hidden sm:inline text-slate-400">/</span>
-            <span className="font-bold text-slate-900 dark:text-emerald-50 truncate">
-              {tr(lang, activeNav.labelAr, activeNav.labelEn)}
-            </span>
+
+            <button
+              type="button"
+              onClick={() => setSection("all_stores")}
+              className="inline-flex items-center gap-2 text-start whitespace-nowrap shrink-0"
+            >
+              <StoreLogo
+                name={tr(lang, studioForm.platformBrandAr, studioForm.platformBrandEn)}
+                imageUrl={platformLogoUrl}
+                className="w-7 h-7 spmp-identity-border"
+              />
+              <span className="font-bold text-sm text-slate-900 dark:text-white">
+                SPMP <span className="spmp-identity-text">SpareParts-YE</span>
+              </span>
+            </button>
+
+            <nav className="hidden xl:flex items-center gap-5 ms-3 text-xs font-medium text-slate-600 dark:text-slate-300">
+              <button
+                type="button"
+                onClick={() => setSection("onboarding_workspaces")}
+                className="spmp-identity-text-hover transition-colors whitespace-nowrap shrink-0"
+              >
+                {tr(lang, "المتاجر النشطة", "Active Stores")}
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateTo("marketplace")}
+                className="spmp-identity-text-hover transition-colors whitespace-nowrap shrink-0"
+              >
+                {tr(lang, "السوق الموحد", "Unified Marketplace")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSection("backups_recovery")}
+                className="spmp-identity-text-hover transition-colors whitespace-nowrap shrink-0"
+              >
+                {tr(lang, "النسخ الاحتياطي", "DB Backups")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSection("communications_logs")}
+                className="spmp-identity-text-hover transition-colors whitespace-nowrap shrink-0"
+              >
+                {tr(lang, "بوابات التواصل", "Comms Gateways")}
+              </button>
+            </nav>
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+          {/* Right Controls: Quick Jump, Alerts, Theme, Lang, Super-Admin Profile Dropdown */}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {/* Mobile Section Jump */}
             <select
               value={section}
               onChange={(e) => setSection(e.target.value as AdminSectionId)}
-              className="md:hidden max-w-40 px-2 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#0e221c]"
+              className="md:hidden max-w-40 px-2 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0f1828]"
             >
               {navItems.map((n) => (
                 <option key={n.id} value={n.id}>
@@ -1085,90 +1536,254 @@ export const PlatformAdminShell: React.FC = () => {
               ))}
             </select>
 
+            {/* Quick Jump Button (Ctrl+K) */}
+            <button
+              type="button"
+              onClick={() => setQuickJumpOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0f1828] spmp-identity-border-hover text-xs font-semibold whitespace-nowrap shrink-0"
+            >
+              <Search className="w-3.5 h-3.5 spmp-identity-text" />
+              <span>{tr(lang, "انتقال سريع", "Quick Jump")}</span>
+            </button>
+
             <HeaderStandaloneAndThemeControls />
 
-            {meData && (
+            {/* Notifications Bell Popover */}
+            <div className="relative">
               <button
                 type="button"
                 onClick={() => {
-                  setPanelTab("user_profile");
-                  setPanelOpen(true);
-                  void loadAccountAndUsers();
+                  setNotifOpen((v) => !v);
+                  setUserMenuOpen(false);
                 }}
-                className="inline-flex items-center gap-2 max-w-44 shrink-0 rounded-lg border border-slate-300 dark:border-[#214237] px-2 py-1 text-xs font-semibold"
+                className="relative p-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0f1828] spmp-identity-border-hover shrink-0"
+                title={tr(lang, "تنبيهات المنصة", "Platform Alerts")}
               >
-                <UserAvatar
-                  name={String(meData.full_name || meData.email || "Admin")}
-                  imageUrl={String(meData.avatar_url || "") || undefined}
-                  className="w-6 h-6 shrink-0"
-                />
-                <span className="hidden lg:inline truncate">
-                  {String(meData.full_name || meData.email || "")}
-                </span>
+                <Bell className="w-3.5 h-3.5" />
+                {totalNotificationsCount > 0 && (
+                  <span className="absolute -top-1 -end-1 min-w-4 h-4 px-1 rounded-full spmp-identity-badge font-mono text-[10px] font-bold flex items-center justify-center tabular-nums">
+                    {totalNotificationsCount}
+                  </span>
+                )}
               </button>
-            )}
 
-            <button
-              type="button"
-              onClick={() => {
-                setPanelTab("store_profile");
-                setPanelOpen(true);
-                void loadSelectedStoreProfile(selectedStoreSlugForProfile);
-              }}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold whitespace-nowrap shrink-0"
-            >
-              <UserRoundCog className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">
-                {tr(lang, "هوية المتاجر والملف", "Store Branding & Profile")}
-              </span>
-            </button>
+              {notifOpen && (
+                <div className="absolute end-0 mt-2 w-80 max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f1828] shadow-2xl p-3.5 space-y-2.5 text-xs z-50">
+                  <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
+                    <span className="font-bold text-slate-900 dark:text-white">
+                      {tr(lang, "تنبيهات الحوكمة والتشغيل", "Governance & Ops Alerts")}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setNotifOpen(false)}
+                      className="text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSection("approvals_drafts");
+                      setNotifOpen(false);
+                    }}
+                    className="w-full text-start p-2.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/70 flex items-center justify-between"
+                  >
+                    <span>{tr(lang, "اعتمادات وسندات اشتراك معلقة", "Pending Approvals & Proofs")}</span>
+                    <strong className="font-mono spmp-identity-text tabular-nums">
+                      {pendingOpsApprovalsCount + pendingSaasProofs.length}
+                    </strong>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSection("all_stores");
+                      setNotifOpen(false);
+                    }}
+                    className="w-full text-start p-2.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/70 flex items-center justify-between"
+                  >
+                    <span>{tr(lang, "طلبات تسجيل متاجر جديدة", "Merchant Store Applications")}</span>
+                    <strong className="font-mono text-emerald-500 tabular-nums">
+                      {regRequests.filter((r) => r.status === "pending").length}
+                    </strong>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSection("backups_recovery");
+                      setNotifOpen(false);
+                    }}
+                    className="w-full text-start p-2.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/70 flex items-center justify-between"
+                  >
+                    <span>{tr(lang, "فحص النسخ الاحتياطي المحلي (7 أيام)", "7-Day Backup Retention Check")}</span>
+                    <HardDrive className="w-3.5 h-3.5 spmp-identity-text" />
+                  </button>
+                </div>
+              )}
+            </div>
 
+            {/* Theme Light/Dark */}
             <button
               type="button"
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
               title={tr(lang, "تبديل المظهر", "Toggle Light/Dark")}
-              className="p-1.5 rounded-lg border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#0e221c] shrink-0"
+              className="p-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0f1828] spmp-identity-border-hover shrink-0"
             >
               {theme === "dark" ? (
-                <Sun className="w-3.5 h-3.5 text-amber-400" />
+                <Sun className="w-3.5 h-3.5 spmp-identity-text" />
               ) : (
                 <Moon className="w-3.5 h-3.5 text-slate-600" />
               )}
             </button>
 
+            {/* Language Switcher */}
             <button
               type="button"
               onClick={() => setLang(lang === "ar" ? "en" : "ar")}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#0e221c] text-xs font-semibold whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0f1828] spmp-identity-border-hover text-xs font-bold whitespace-nowrap shrink-0"
             >
-              <Globe className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <Globe className="w-3.5 h-3.5 spmp-identity-text" />
               <span>{lang === "ar" ? "EN" : "ع"}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={resetSampleData}
-              title={tr(lang, "استعادة البيانات النموذجية", "Reset Platform Sample Data")}
-              className="p-1.5 rounded-lg border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#0e221c] shrink-0"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
+            {/* Super-Admin Account Profile Dropdown */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setUserMenuOpen((v) => !v);
+                  setNotifOpen(false);
+                }}
+                className="inline-flex items-center gap-2 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#111b2c] ps-2.5 pe-1.5 py-1 text-xs font-semibold spmp-identity-border-hover transition-colors shrink-0"
+              >
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                <span className="hidden sm:inline max-w-36 truncate text-slate-900 dark:text-white">
+                  {adminDisplayName}
+                </span>
+                <span className="font-mono text-[10px] font-bold spmp-identity-text">
+                  ADMIN
+                </span>
+                <UserAvatar
+                  name={adminDisplayName}
+                  imageUrl={String(meData?.avatar_url || "") || undefined}
+                  className="w-7 h-7 shrink-0"
+                />
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setAdminLocked(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-[#214237] text-xs font-medium whitespace-nowrap shrink-0"
-            >
-              <Lock className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden md:inline">{tr(lang, "قفل", "Lock")}</span>
-            </button>
+              {userMenuOpen && (
+                <div className="absolute end-0 mt-2 w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#101929] shadow-2xl p-3 text-xs z-50 space-y-2">
+                  {/* Profile Header */}
+                  <div className="flex items-center justify-between gap-3 p-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                        {adminDisplayName}
+                      </p>
+                      <p className="font-mono text-[11px] text-slate-500 truncate" dir="ltr">
+                        {adminPhoneDisplay}
+                      </p>
+                      <p className="text-[11px] font-semibold spmp-identity-text">
+                        {tr(lang, "مدير المنصة السيادي", "Platform Super Admin")}
+                      </p>
+                    </div>
+                    <UserAvatar
+                      name={adminDisplayName}
+                      imageUrl={String(meData?.avatar_url || "") || undefined}
+                      className="w-11 h-11 shrink-0"
+                    />
+                  </div>
+
+                  {/* Menu Actions */}
+                  <div className="space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserMenuOpen(false);
+                        setPanelTab("user_profile");
+                        setPanelOpen(true);
+                        void loadAccountAndUsers();
+                      }}
+                      className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/70 font-semibold text-slate-800 dark:text-slate-200"
+                    >
+                      <span>{tr(lang, "الملف الشخصي السريع والصورة", "Quick Profile & Avatar")}</span>
+                      <UserRoundCog className="w-4 h-4 spmp-identity-text" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserMenuOpen(false);
+                        setSection("my_profile_security");
+                        void loadAccountAndUsers();
+                      }}
+                      className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/70 font-semibold text-slate-800 dark:text-slate-200"
+                    >
+                      <span>{tr(lang, "تغيير / استعادة كلمة المرور", "Change / Reset Password")}</span>
+                      <KeyRound className="w-4 h-4 spmp-identity-text" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserMenuOpen(false);
+                        setSection("my_profile_security");
+                        void loadAccountAndUsers();
+                      }}
+                      className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/70 font-semibold text-slate-800 dark:text-slate-200"
+                    >
+                      <span>{tr(lang, "إعدادات الحساب والسمات الكاملة", "Full Account, Themes & Sessions")}</span>
+                      <Sliders className="w-4 h-4 spmp-identity-text" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserMenuOpen(false);
+                        setPanelTab("store_profile");
+                        setPanelOpen(true);
+                        void loadSelectedStoreProfile(selectedStoreSlugForProfile);
+                      }}
+                      className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/70 font-semibold text-slate-800 dark:text-slate-200"
+                    >
+                      <span>{tr(lang, "هوية المتاجر ونطاقات CNAME", "Store Branding & CNAME")}</span>
+                      <Building2 className="w-4 h-4 spmp-identity-text" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserMenuOpen(false);
+                        setAdminLocked(true);
+                      }}
+                      className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/70 font-semibold text-slate-700 dark:text-slate-300"
+                    >
+                      <span>{tr(lang, "قفل شاشة المشغل", "Lock Operator Console")}</span>
+                      <Lock className="w-4 h-4 text-slate-400" />
+                    </button>
+                  </div>
+
+                  <div className="pt-1 border-t border-slate-200 dark:border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserMenuOpen(false);
+                        void handlePasswordLogout();
+                      }}
+                      className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-rose-500/10 text-rose-600 dark:text-rose-400 font-bold"
+                    >
+                      <span>{tr(lang, "تسجيل الخروج", "Sign Out")}</span>
+                      <LogOut className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
         {(adminJobs.activeJob || adminJobs.jobError) && (
           <section
             data-testid="spmp-platform-admin-live-panel"
-            className="mx-4 sm:mx-6 mt-3 rounded-xl border border-slate-200 dark:border-[#1c382f] bg-white dark:bg-[#0b1b16] p-3 space-y-1.5"
+            className="mx-4 sm:mx-6 mt-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1522] p-3 space-y-1.5"
           >
             <div className="text-xs font-semibold">Async Fleet Provisioning &amp; Migration Job</div>
             {adminJobs.activeJob && (
@@ -1182,7 +1797,134 @@ export const PlatformAdminShell: React.FC = () => {
           </section>
         )}
 
-        <main className="flex-1 p-4 sm:p-6 space-y-6 max-w-[1400px] w-full mx-auto min-w-0">
+        <main className="flex-1 p-4 sm:p-6 space-y-6 max-w-[1420px] w-full mx-auto min-w-0">
+          {/* Persistent Sovereign Executive Title + 4 Hero KPIs + Underline Tab Bar */}
+          <section className="space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="space-y-1">
+                <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
+                  {tr(
+                    lang,
+                    "لوحة تحكم مدير المنصة والمستأجرين",
+                    "Platform & Multi-Store Super-Admin Command Center"
+                  )}
+                </h1>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {tr(
+                    lang,
+                    "إدارة المتاجر المشتركة، الباقات، الحصص، نطاقات CNAME، بوابات الدفع والتواصل، النسخ الاحتياطي، وحسابات الملاك.",
+                    "Manage isolated spare-parts stores, 3-currency SaaS plans, CNAME domains, payment & comms gateways, SHA-256 backups, and owners."
+                  )}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => navigateTo("landing")}
+                  className="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0d1522] spmp-identity-border-hover text-xs font-bold whitespace-nowrap shrink-0 transition-colors"
+                >
+                  {tr(lang, "صفحة المنصة الرئيسية", "Main Platform Page")}
+                </button>
+                <button
+                  type="button"
+                  onClick={resetSampleData}
+                  title={tr(lang, "استعادة البيانات النموذجية", "Reset Demo Dataset")}
+                  className="p-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0d1522] spmp-identity-border-hover text-slate-500 shrink-0"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* 4 Hero KPI Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <button
+                type="button"
+                onClick={() => setSection("all_stores")}
+                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1522] spmp-identity-border-hover p-4 text-start transition-colors space-y-2"
+              >
+                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                  <span>{tr(lang, "المتاجر النشطة", "Active Stores")}</span>
+                  <Building2 className="w-4 h-4 spmp-identity-text" />
+                </div>
+                <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                  {activeStoresCount} / {state.stores.length}
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSection("platform_overview")}
+                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1522] spmp-identity-border-hover p-4 text-start transition-colors space-y-2"
+              >
+                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                  <span>{tr(lang, "إجمالي GMV المنصة (YER)", "Total Platform GMV (YER)")}</span>
+                  <TrendingUp className="w-4 h-4 spmp-identity-text" />
+                </div>
+                <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                  {totalPlatformGmvYer.toLocaleString()}
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSection("all_stores")}
+                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1522] spmp-identity-border-hover p-4 text-start transition-colors space-y-2"
+              >
+                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                  <span>{tr(lang, "إجمالي الأصناف والطلبات", "Indexed SKUs & Orders")}</span>
+                  <Check className="w-4 h-4 spmp-identity-text" />
+                </div>
+                <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                  {state.parts.length + state.orders.length}
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setPanelTab("store_profile");
+                  setPanelOpen(true);
+                  void loadSelectedStoreProfile(selectedStoreSlugForProfile);
+                }}
+                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1522] spmp-identity-border-hover p-4 text-start transition-colors space-y-2"
+              >
+                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                  <span>{tr(lang, "نطاقات CNAME الموثقة", "Verified CNAME Domains")}</span>
+                  <Globe className="w-4 h-4 spmp-identity-text" />
+                </div>
+                <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                  {verifiedCnameCount}
+                </p>
+              </button>
+            </div>
+
+            {/* Clean Horizontal Underline Sub-Navigation Tab Bar */}
+            <div className="border-b border-slate-200 dark:border-slate-800 overflow-x-auto">
+              <div className="flex items-center gap-6 min-w-max">
+                {horizontalTabOrder.map((tabId) => {
+                  const item = navItems.find((n) => n.id === tabId);
+                  if (!item) return null;
+                  const active = section === tabId;
+                  return (
+                    <button
+                      key={tabId}
+                      type="button"
+                      onClick={() => setSection(tabId)}
+                      className={`pb-3 text-xs font-bold border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                        active
+                          ? "spmp-identity-underline text-slate-900 dark:text-white"
+                          : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
+                      }`}
+                    >
+                      {tr(lang, item.tabLabelAr, item.tabLabelEn)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
           {/* ================================================================
               1. EXECUTIVE PLATFORM OVERVIEW
              ================================================================ */}
@@ -1459,9 +2201,8 @@ export const PlatformAdminShell: React.FC = () => {
               2. ALL STORES FLEET & PROVISIONING
              ================================================================ */}
           {section === "all_stores" && (
-            <section className="spmp-card rounded-2xl border border-slate-200 dark:border-[#1c382f] bg-white dark:bg-[#0b1b16] p-5 sm:p-6 space-y-5">
+            <section className="spmp-card rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1522] p-5 sm:p-6 space-y-5">
               <UniversalFormOpsBar
-                enableDraftsAndApprovals
                 scope="platform"
                 module="platform_stores"
                 formKey="platform_stores_fleet_registry"
@@ -1471,14 +2212,14 @@ export const PlatformAdminShell: React.FC = () => {
 
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <h1 className="text-lg font-bold text-slate-900 dark:text-emerald-50">
+                  <h1 className="text-lg font-bold text-slate-900 dark:text-white">
                     {tr(lang, "إدارة جميع المتاجر على منصة SPMP", "All Provisioned Stores on SPMP")}
                   </h1>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                     {tr(
                       lang,
-                      "إنشاء متاجر جديدة، تعديل الباقات والعملات، ضبط النطاقات الفرعية، أو تعليق/تفعيل المتجر.",
-                      "Provision new stores, edit plans & currencies, configure subdomains, or toggle active status."
+                      "إنشاء متاجر جديدة، تعديل الباقات والعملات، تخصيص سمة الهوية لكل متجر، وضبط النطاقات الفرعية.",
+                      "Provision new stores, edit plans & currencies, customize per-store identity themes, and configure subdomains."
                     )}
                   </p>
                 </div>
@@ -1489,12 +2230,12 @@ export const PlatformAdminShell: React.FC = () => {
                     value={storeSearchQuery}
                     onChange={(e) => setStoreSearchQuery(e.target.value)}
                     placeholder={tr(lang, "بحث باسم المتجر أو المعرّف...", "Search store or slug...")}
-                    className="px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#08130f] text-xs"
+                    className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#09101a] text-xs"
                   />
                   <button
                     type="button"
                     onClick={() => setCreateModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl spmp-identity-btn text-xs font-bold whitespace-nowrap shrink-0"
                   >
                     <Plus className="w-4 h-4" />
                     <span>{tr(lang, "تأسيس متجر جديد", "Provision New Store")}</span>
@@ -1503,10 +2244,10 @@ export const PlatformAdminShell: React.FC = () => {
               </div>
 
               {/* Merchant Registration Queue */}
-              <div className="rounded-xl border border-slate-200 dark:border-[#1c382f] bg-slate-50/70 dark:bg-[#081511] p-4 space-y-3">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#09101a] p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h2 className="text-sm font-bold text-slate-900 dark:text-emerald-50">
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white">
                       {tr(
                         lang,
                         "طلبات تسجيل التجار والمتاجر الجديدة",
@@ -1529,8 +2270,8 @@ export const PlatformAdminShell: React.FC = () => {
                         onClick={() => setRegStatusFilter(stFilter)}
                         className={`px-2.5 py-1 rounded-lg font-semibold border whitespace-nowrap ${
                           regStatusFilter === stFilter
-                            ? "bg-emerald-600 text-white border-emerald-600"
-                            : "bg-white dark:bg-[#0e221c] border-slate-300 dark:border-[#214237]"
+                            ? "spmp-identity-btn border-transparent"
+                            : "bg-white dark:bg-[#111b2c] border-slate-300 dark:border-slate-700"
                         }`}
                       >
                         {stFilter === "pending"
@@ -1545,7 +2286,7 @@ export const PlatformAdminShell: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => void loadMerchantRegistrations()}
-                      className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0e221c] font-semibold"
+                      className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111b2c] font-semibold"
                     >
                       {tr(lang, "تحديث", "Refresh")}
                     </button>
@@ -1572,7 +2313,7 @@ export const PlatformAdminShell: React.FC = () => {
                     )}
                   </p>
                 ) : (
-                  <div className="divide-y divide-slate-200 dark:divide-[#1c382f] rounded-xl border border-slate-200 dark:border-[#1c382f] bg-white dark:bg-[#0b1b16] text-xs">
+                  <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1522] text-xs">
                     {regRequests.map((req) => (
                       <div
                         key={req.id}
@@ -1602,13 +2343,13 @@ export const PlatformAdminShell: React.FC = () => {
                                 }))
                               }
                               placeholder={tr(lang, "ملاحظة المراجعة...", "Review note...")}
-                              className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#08130f]"
+                              className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#09101a]"
                             />
                             <button
                               type="button"
                               disabled={regActionBusyId === req.id}
                               onClick={() => void handleReviewRegistration(req.id, "approve")}
-                              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                              className="px-3 py-1.5 rounded-lg spmp-identity-btn font-bold"
                             >
                               {tr(lang, "اعتماد وتفعيل", "Approve")}
                             </button>
@@ -1631,11 +2372,11 @@ export const PlatformAdminShell: React.FC = () => {
               </div>
 
               {/* Provisioned Stores Fleet Table */}
-              <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-[#1c382f]">
+              <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
                 <table className="w-full text-xs text-start">
-                  <thead className="bg-slate-50 dark:bg-[#081511] text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-[#1c382f]">
+                  <thead className="bg-slate-50 dark:bg-[#09101a] text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
                     <tr>
-                      <th className="px-3.5 py-3 text-start">{tr(lang, "المتجر والمعرّف", "Store & Slug")}</th>
+                      <th className="px-3.5 py-3 text-start">{tr(lang, "المتجر والمعرّف والهوية", "Store, Slug & Theme")}</th>
                       <th className="px-3.5 py-3 text-start">{tr(lang, "القطاع والمدينة", "Vertical & City")}</th>
                       <th className="px-3.5 py-3 text-start">{tr(lang, "الباقة والعملة", "Plan & Currency")}</th>
                       <th className="px-3.5 py-3 text-center">{tr(lang, "السوق الموحد", "Marketplace")}</th>
@@ -1644,11 +2385,12 @@ export const PlatformAdminShell: React.FC = () => {
                       <th className="px-3.5 py-3 text-end">{tr(lang, "إجراءات التحكم", "Platform Controls")}</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200 dark:divide-[#1c382f]">
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                     {filteredStores.map((st) => {
                       const skuCount = state.parts.filter((p) => p.storeSlug === st.slug).length;
+                      const stTheme = getIdentityThemeMeta(st.accentTheme, "emerald", st.primaryColor);
                       return (
-                        <tr key={st.id} className="hover:bg-slate-50/70 dark:hover:bg-[#0e221c]">
+                        <tr key={st.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/35">
                           <td className="px-3.5 py-3">
                             <div className="flex items-center gap-2.5">
                               <StoreLogo
@@ -1657,11 +2399,16 @@ export const PlatformAdminShell: React.FC = () => {
                                 className="w-8 h-8 shrink-0"
                               />
                               <div>
-                                <p className="font-bold text-slate-900 dark:text-white">
-                                  {tr(lang, st.nameAr, st.nameEn)}
+                                <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                                  <span>{tr(lang, st.nameAr, st.nameEn)}</span>
+                                  <span
+                                    className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/10 dark:ring-white/20"
+                                    style={{ backgroundColor: stTheme.accentHex }}
+                                    title={tr(lang, stTheme.labelAr, stTheme.labelEn)}
+                                  />
                                 </p>
                                 <p className="font-mono text-[11px] text-slate-500" dir="ltr">
-                                  {st.slug}.spareparts-ye.online
+                                  {st.slug}.spareparts-ye.online · {stTheme.id}
                                 </p>
                               </div>
                             </div>
@@ -1681,7 +2428,7 @@ export const PlatformAdminShell: React.FC = () => {
                                     planTier: e.target.value as PlanTierId,
                                   })
                                 }
-                                className="px-2 py-1 rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#091813] font-mono uppercase text-[11px]"
+                                className="px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#09101a] font-mono uppercase text-[11px]"
                               >
                                 <option value="starter">STARTER</option>
                                 <option value="pro">PRO</option>
@@ -1694,7 +2441,7 @@ export const PlatformAdminShell: React.FC = () => {
                                     defaultCurrency: e.target.value as Currency,
                                   })
                                 }
-                                className="px-2 py-1 rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#091813] font-mono text-[11px]"
+                                className="px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#09101a] font-mono text-[11px]"
                               >
                                 <option value="YER">YER</option>
                                 <option value="SAR">SAR</option>
@@ -1711,7 +2458,7 @@ export const PlatformAdminShell: React.FC = () => {
                                   marketplaceOptIn: e.target.checked,
                                 })
                               }
-                              className="accent-emerald-600 w-4 h-4 cursor-pointer"
+                              className="w-4 h-4 cursor-pointer"
                             />
                           </td>
                           <td className="px-3.5 py-3 text-end font-mono font-bold tabular-nums">
@@ -1734,15 +2481,41 @@ export const PlatformAdminShell: React.FC = () => {
                             <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                               <button
                                 type="button"
+                                onClick={() =>
+                                  updateStoreBranding(st.slug, {
+                                    cnameVerified: !st.cnameVerified,
+                                  })
+                                }
+                                className={`px-2.5 py-1 rounded-lg border font-semibold whitespace-nowrap ${
+                                  st.cnameVerified
+                                    ? "spmp-identity-border spmp-identity-text"
+                                    : "border-slate-300 dark:border-slate-700 text-slate-500"
+                                }`}
+                                title={tr(lang, "توثيق نطاق CNAME", "Toggle Verified CNAME")}
+                              >
+                                {st.cnameVerified ? "CNAME ✓" : "CNAME"}
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => {
                                   setSelectedStoreSlugForProfile(st.slug);
                                   setPanelTab("store_profile");
                                   setPanelOpen(true);
                                   void loadSelectedStoreProfile(st.slug);
                                 }}
-                                className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-[#214237] hover:border-emerald-500 font-semibold whitespace-nowrap"
+                                className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 spmp-identity-border-hover font-semibold whitespace-nowrap"
                               >
-                                {tr(lang, "الهوية والنطاق", "Branding")}
+                                {tr(lang, "الهوية والسمة", "Branding & Theme")}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveStoreSlug(st.slug);
+                                  navigateTo("workspace", st.slug);
+                                }}
+                                className="px-2.5 py-1 rounded-lg spmp-identity-btn font-bold whitespace-nowrap"
+                              >
+                                {tr(lang, "ERP المتجر", "Store ERP")}
                               </button>
                               <button
                                 type="button"
@@ -1750,7 +2523,7 @@ export const PlatformAdminShell: React.FC = () => {
                                   setActiveStoreSlug(st.slug);
                                   navigateTo("hub", st.slug);
                                 }}
-                                className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-[#214237] hover:border-emerald-500 font-semibold whitespace-nowrap"
+                                className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 spmp-identity-border-hover font-semibold whitespace-nowrap"
                               >
                                 {tr(lang, "بوابة المتجر", "Store Hub")}
                               </button>
@@ -1784,7 +2557,6 @@ export const PlatformAdminShell: React.FC = () => {
           {section === "platform_users" && (
             <section className="space-y-5">
               <UniversalFormOpsBar
-                enableDraftsAndApprovals
                 scope="platform"
                 module="platform_users"
                 formKey="platform_users_and_sessions"
@@ -1861,7 +2633,7 @@ export const PlatformAdminShell: React.FC = () => {
                   </div>
                   <button
                     type="submit"
-                    className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                    className="w-full py-2.5 rounded-xl spmp-identity-btn font-bold"
                   >
                     {tr(lang, "إضافة وتفعيل المستخدم", "Create & Activate User")}
                   </button>
@@ -2061,38 +2833,24 @@ export const PlatformAdminShell: React.FC = () => {
               4. PLATFORM LANDING PAGE STUDIO & GLOBAL THEME ENGINE
              ================================================================ */}
           {section === "landing_studio" && (
-            <section className="spmp-card rounded-2xl border border-slate-200 dark:border-[#1c382f] bg-white dark:bg-[#0b1b16] p-5 sm:p-6 space-y-6 text-xs">
-              <UniversalFormOpsBar
-                enableDraftsAndApprovals
-                scope="platform"
-                module="landing_studio"
-                formKey="platform_landing_studio_form"
-                titleAr="استوديو التحكم بالواجهة العامة للمنصة والسمات وحسابات التسوية"
-                titleEn="Platform Landing Page Studio, Theme Engine & Settlement Configuration"
-                getFormData={() => studioForm as unknown as Record<string, unknown>}
-                onApplyDraft={(data) =>
-                  setStudioForm((prev) => ({ ...prev, ...(data as Partial<PlatformStudioConfig>) }))
-                }
-                approvalActionType="update_landing_studio"
-              />
-
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-[#1c382f]">
+            <section className="spmp-card rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1522] p-5 sm:p-6 space-y-6 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
                 <div>
                   <h1 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <Sparkles className="w-5 h-5 text-emerald-500" />
+                    <Sparkles className="w-5 h-5 spmp-identity-text" />
                     <span>
                       {tr(
                         lang,
-                        "استوديو واجهة المنصة والسمات الضوئية (Landing Studio)",
-                        "Platform Landing Page Studio & Lightable Theme Engine"
+                        "استوديو واجهة المنصة والسمات اللونية المتعددة (Identity & Theme Studio)",
+                        "Platform Landing Studio & Multi-Color Identity Theme Engine"
                       )}
                     </span>
                   </h1>
                   <p className="text-slate-500 dark:text-slate-400 mt-0.5">
                     {tr(
                       lang,
-                      "أي تعديل تنشره هنا ينعكس فوراً على الصفحة الرئيسية (spareparts-ye.online) وسمات جميع المتاجر.",
-                      "Changes published here immediately update the live landing page and global platform/store themes."
+                      "تحكم مستقل في هوية لوحة الإدارة العليا (Super-Admin) وهوية الصفحة الرئيسية العامة للمنصة (7 سمات لونية موحدة).",
+                      "Independent multi-color identity control for the unified Super-Admin Portal and the Public Landing / Unified Marketplace."
                     )}
                   </p>
                 </div>
@@ -2100,24 +2858,8 @@ export const PlatformAdminShell: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={handleSaveLandingStudioDraft}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] font-bold"
-                  >
-                    <Save className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>{tr(lang, "حفظ كمسودة", "Save Draft")}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSubmitLandingStudioApproval}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-500/60 text-amber-700 dark:text-amber-300 font-bold"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>{tr(lang, "إرسال للاعتماد", "Submit for Approval")}</span>
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => void handlePublishLandingStudio()}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl spmp-identity-btn font-bold"
                   >
                     <Check className="w-4 h-4" />
                     <span>{tr(lang, "نشر مباشر على الواجهة", "Publish Live")}</span>
@@ -2125,11 +2867,152 @@ export const PlatformAdminShell: React.FC = () => {
                   <button
                     type="button"
                     onClick={resetPlatformStudioConfig}
-                    className="px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] text-slate-500"
+                    className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-500"
                   >
                     {tr(lang, "استعادة الافتراضي", "Reset")}
                   </button>
                 </div>
+              </div>
+
+              {/* 1. Unified Super-Admin Portal Multi-Color Identity Theme Picker */}
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#09101a] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <Palette className="w-4 h-4 spmp-identity-text" />
+                      <span>
+                        {tr(
+                          lang,
+                          "1. هوية لوحة الإدارة العليا الموحدة (Super-Admin Portal Identity Theme)",
+                          "1. Super-Admin Portal Unified Multi-Color Identity Theme"
+                        )}
+                      </span>
+                    </h2>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      {tr(
+                        lang,
+                        "توحّد هذه السمة جميع القوائم الجانبية، التبويبات، الأزرار الرئيسية، وحواف البطاقات عبر لوحة مدير المنصة بالكامل.",
+                        "Unifies all sidebars, underline tabs, primary CTA buttons, and card accents across the entire Super-Admin Portal."
+                      )}
+                    </p>
+                  </div>
+                  <span className="font-mono text-[11px] font-bold spmp-identity-text uppercase">
+                    {adminAccentTheme}
+                  </span>
+                </div>
+
+                <IdentityThemeSelector
+                  lang={lang}
+                  value={adminAccentTheme}
+                  onChange={(themeDef) => {
+                    setAdminAccentTheme(themeDef.id);
+                    setStudioForm((prev) => ({ ...prev, adminAccentTheme: themeDef.id }));
+                  }}
+                />
+              </div>
+
+              {/* 2. Public Platform Landing & Unified Marketplace Default Identity Theme Picker */}
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#09101a] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <Globe className="w-4 h-4 spmp-identity-text" />
+                      <span>
+                        {tr(
+                          lang,
+                          "2. السمة الافتراضية للصفحة الرئيسية والسوق الموحد (Public Platform Theme)",
+                          "2. Public Landing & Unified Marketplace Default Identity Theme"
+                        )}
+                      </span>
+                    </h2>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      {tr(
+                        lang,
+                        "تطبق على الصفحة الرئيسية للمنصة والسوق الموحد (مع احتفاظ كل متجر معزول بسمته اللونية الخاصة من إعدادات المتجر).",
+                        "Applies to the public platform landing and unified marketplace (while each isolated store keeps its own store theme)."
+                      )}
+                    </p>
+                  </div>
+                  <span className="font-mono text-[11px] font-bold spmp-identity-text uppercase">
+                    {studioForm.defaultAccentTheme}
+                  </span>
+                </div>
+
+                <IdentityThemeSelector
+                  lang={lang}
+                  value={studioForm.defaultAccentTheme}
+                  onChange={(themeDef) => {
+                    setStudioForm((prev) => ({ ...prev, defaultAccentTheme: themeDef.id }));
+                    setPlatformAccentTheme(themeDef.id);
+                  }}
+                />
+              </div>
+
+              {/* Platform Official Logo, Browser Tab Favicon & WhatsApp Link Preview */}
+              <div className="rounded-xl border border-slate-200 dark:border-[#1c382f] bg-slate-50/70 dark:bg-[#081511] p-4 space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <StoreLogo
+                      name={tr(lang, studioForm.platformBrandAr, studioForm.platformBrandEn)}
+                      imageUrl={platformLogoUrl}
+                      className="w-12 h-12 shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <p className="font-bold text-slate-900 dark:text-white">
+                        {tr(
+                          lang,
+                          "الشعار الرسمي للمنصة وأيقونة تبويب المتصفح وبطاقة رابط واتساب",
+                          "Platform Official Logo, Browser Tab Favicon & WhatsApp Link Preview"
+                        )}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {tr(
+                          lang,
+                          "يظهر هذا الشعار وFavicon في تبويب المتصفح وعند مشاركة رابط المنصة الرسمي في واتساب.",
+                          "Displayed in browser tabs and when sharing the official platform URL on WhatsApp."
+                        )}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0b1b16] hover:border-emerald-600 font-semibold">
+                      {platformBrandUploadBusy === "logo"
+                        ? tr(lang, "جارٍ الرفع...", "Uploading...")
+                        : tr(lang, "رفع شعار المنصة", "Upload Platform Logo")}
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                        className="sr-only"
+                        disabled={platformBrandUploadBusy !== ""}
+                        onChange={(e) => void handlePlatformBrandUpload("logo", e)}
+                      />
+                    </label>
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#0b1b16] hover:border-emerald-600 font-semibold">
+                      {platformBrandUploadBusy === "favicon"
+                        ? tr(lang, "جارٍ الرفع...", "Uploading...")
+                        : tr(lang, "رفع أيقونة المتصفح (Favicon)", "Upload Platform Favicon")}
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                        className="sr-only"
+                        disabled={platformBrandUploadBusy !== ""}
+                        onChange={(e) => void handlePlatformBrandUpload("favicon", e)}
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <WhatsAppBrandPreviewCard
+                  lang={lang}
+                  title={tr(lang, studioForm.platformBrandAr, studioForm.platformBrandEn)}
+                  description={tr(lang, studioForm.heroDescriptionAr, studioForm.heroDescriptionEn)}
+                  shareUrl={buildPlatformPublicOrigin("/")}
+                  logoUrl={platformLogoUrl}
+                  faviconUrl={platformFaviconUrl}
+                  whatsappPhone={studioForm.supportWhatsapp || studioForm.supportPhone}
+                  accentColor="#059669"
+                />
               </div>
 
               {/* Brand & Hero Editorial Copy */}
@@ -2335,38 +3218,22 @@ export const PlatformAdminShell: React.FC = () => {
                 </div>
                 <div>
                   <label className="block font-bold mb-1">
-                    {tr(lang, "السمة اللونية وإضاءة الحواف", "Default Accent & Line-Cycle")}
+                    {tr(lang, "شدة إضاءة الحواف المتحركة (Line-Cycle)", "Default Lighten-Line Cycle")}
                   </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <select
-                      value={studioForm.defaultAccentTheme}
-                      onChange={(e) => {
-                        const val = e.target.value as AccentThemeId;
-                        setStudioForm({ ...studioForm, defaultAccentTheme: val });
-                        setAccentTheme(val);
-                      }}
-                      className="px-2.5 py-2 rounded-xl border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#08130f] font-semibold"
-                    >
-                      <option value="emerald">Emerald ({accentTheme === "emerald" ? "★" : ""})</option>
-                      <option value="cobalt">Cobalt</option>
-                      <option value="amber">Amber</option>
-                      <option value="teal">Teal</option>
-                    </select>
-                    <select
-                      value={studioForm.defaultGlowIntensity}
-                      onChange={(e) => {
-                        const val = e.target.value as GlowIntensityId;
-                        setStudioForm({ ...studioForm, defaultGlowIntensity: val });
-                        setGlowIntensity(val);
-                      }}
-                      className="px-2.5 py-2 rounded-xl border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#08130f] font-semibold"
-                    >
-                      <option value="subtle">Subtle ({glowIntensity === "subtle" ? "★" : ""})</option>
-                      <option value="balanced">Balanced</option>
-                      <option value="dynamic">Dynamic</option>
-                      <option value="off">Off</option>
-                    </select>
-                  </div>
+                  <select
+                    value={studioForm.defaultGlowIntensity}
+                    onChange={(e) => {
+                      const val = e.target.value as GlowIntensityId;
+                      setStudioForm({ ...studioForm, defaultGlowIntensity: val });
+                      setGlowIntensity(val);
+                    }}
+                    className="w-full px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#09101a] font-semibold"
+                  >
+                    <option value="subtle">Subtle ({glowIntensity === "subtle" ? "★" : ""})</option>
+                    <option value="balanced">Balanced</option>
+                    <option value="dynamic">Dynamic</option>
+                    <option value="off">Off</option>
+                  </select>
                 </div>
               </div>
 
@@ -2412,14 +3279,122 @@ export const PlatformAdminShell: React.FC = () => {
           {section === "plans_quotas" && (
             <section className="space-y-5">
               <UniversalFormOpsBar
-                enableDraftsAndApprovals
                 scope="platform"
                 module="platform_plans"
                 formKey="saas_plans_3ccy_matrix"
-                titleAr="مصفوفة باقات اشتراك المتاجر والأسعار بثلاث عملات والحصص"
-                titleEn="SaaS Subscription Plans, 3-Currency Pricing & Quotas Matrix"
-                approvalActionType="update_plan_pricing"
+                titleAr="طرق دفع وفوترة المنصة ومصفوفة باقات اشتراك المتاجر بثلاث عملات"
+                titleEn="Official Platform Billing Gateways & 3-Currency SaaS Plans Matrix"
               />
+
+              {/* Official Platform Payment & Settlement Methods Configuration */}
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1522] p-5 space-y-4 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <CreditCard className="w-4 h-4 spmp-identity-text" />
+                      <span>
+                        {tr(
+                          lang,
+                          "حسابات وطرق السداد الرسمية لتحصيل اشتراكات المنصة",
+                          "Official Platform Subscription Billing & Settlement Accounts"
+                        )}
+                      </span>
+                    </h2>
+                    <p className="text-slate-500 mt-0.5">
+                      {tr(
+                        lang,
+                        "تظهر هذه الحسابات تلقائياً للتجار عند تسجيل متجر جديد أو تجديد باقات الاشتراك.",
+                        "Displayed automatically to merchants during store onboarding and SaaS plan renewals."
+                      )}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handlePublishLandingStudio()}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg spmp-identity-btn font-bold whitespace-nowrap shrink-0"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>{tr(lang, "حفظ طرق دفع المنصة", "Save Billing Accounts")}</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                  <div>
+                    <label className="block font-bold mb-1">
+                      {tr(lang, "بنك الكريمي (YER / SAR / USD)", "Al-Kuraimi Bank Accounts")}
+                    </label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={studioForm.kuraimiAccount}
+                      onChange={(e) =>
+                        setStudioForm({ ...studioForm, kuraimiAccount: e.target.value })
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#09101a] font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold mb-1">
+                      {tr(lang, "محفظة جيب (Jeeb Merchant)", "Jeeb Merchant Wallet")}
+                    </label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={studioForm.jeebWallet ?? studioForm.ewalletMerchantId}
+                      onChange={(e) =>
+                        setStudioForm({
+                          ...studioForm,
+                          jeebWallet: e.target.value,
+                          ewalletMerchantId: e.target.value,
+                        })
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#09101a] font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold mb-1">
+                      {tr(lang, "محفظة جوالي (Jawali)", "Jawali Merchant ID")}
+                    </label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={studioForm.jawaliWallet ?? "JAWALI-990441"}
+                      onChange={(e) =>
+                        setStudioForm({ ...studioForm, jawaliWallet: e.target.value })
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#09101a] font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold mb-1">
+                      {tr(lang, "محفظة ون كاش (OneCash)", "OneCash Merchant ID")}
+                    </label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={studioForm.onecashWallet ?? "ONECASH-774120"}
+                      onChange={(e) =>
+                        setStudioForm({ ...studioForm, onecashWallet: e.target.value })
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#09101a] font-mono"
+                    />
+                  </div>
+                  <div className="md:col-span-2">
+                    <label className="block font-bold mb-1">
+                      {tr(lang, "حوالة بنكية دولية (USD / SAR IBAN)", "International Bank Wire (USD / SAR IBAN)")}
+                    </label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={studioForm.bankIbanAccount ?? "YE49 KURM 0000 0030 0488 1250"}
+                      onChange={(e) =>
+                        setStudioForm({ ...studioForm, bankIbanAccount: e.target.value })
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#09101a] font-mono"
+                    />
+                  </div>
+                </div>
+              </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
                 {state.plans.map((plan) => (
@@ -2592,7 +3567,7 @@ export const PlatformAdminShell: React.FC = () => {
                                   adminReviewNotes[proof.id] || "Approved by Super-Admin"
                                 )
                               }
-                              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                              className="px-3 py-1.5 rounded-lg spmp-identity-btn font-bold"
                             >
                               {tr(lang, "اعتماد السداد", "Approve")}
                             </button>
@@ -2659,8 +3634,8 @@ export const PlatformAdminShell: React.FC = () => {
                       onClick={() => setAuditScopeFilter(sc)}
                       className={`px-3 py-1.5 rounded-lg border font-semibold ${
                         auditScopeFilter === sc
-                          ? "bg-emerald-600 text-white border-emerald-600"
-                          : "border-slate-300 dark:border-[#214237]"
+                          ? "spmp-identity-btn border-transparent"
+                          : "border-slate-300 dark:border-slate-700"
                       }`}
                     >
                       {sc === "all"
@@ -2719,21 +3694,314 @@ export const PlatformAdminShell: React.FC = () => {
               </div>
             </section>
           )}
+
+          {/* ================================================================
+              10. FULL DATABASE BACKUP & DISASTER RECOVERY (SHA-256 + PRE_RESTORE)
+             ================================================================ */}
+          {section === "backups_recovery" && (
+            <AdminBackupsRecoveryPanel
+              lang={lang}
+              getBearerHeaders={getBearerHeaders}
+              onBackupRestored={() => void loadAccountAndUsers()}
+            />
+          )}
+
+          {/* ================================================================
+              11. OFFICIAL COMMUNICATIONS GATEWAYS & GLOBAL OUTBOUND LOGS
+             ================================================================ */}
+          {section === "communications_logs" && (
+            <AdminCommunicationsHub
+              lang={lang}
+              getBearerHeaders={getBearerHeaders}
+            />
+          )}
+
+          {/* ================================================================
+              12. STORE WORKSPACES SWITCHER & INSTANT STORE ONBOARDING HUB
+             ================================================================ */}
+          {section === "onboarding_workspaces" && (
+            <AdminOnboardingAndWorkspacesHub
+              lang={lang}
+              getBearerHeaders={getBearerHeaders}
+              onStoreCreated={() => void loadAccountAndUsers()}
+            />
+          )}
+
+          {/* ================================================================
+              13. MY PROFILE, AVATAR, PASSWORD & ACTIVE SECURITY SESSIONS
+             ================================================================ */}
+          {section === "my_profile_security" && (
+            <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs">
+              <form
+                onSubmit={handleSaveUserProfile}
+                className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1522] p-5 space-y-4"
+              >
+                <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <UserRoundCog className="w-4 h-4 spmp-identity-text" />
+                  <span>{tr(lang, "ملفي الشخصي وصورة المشغل", "Operator Profile & Avatar")}</span>
+                </h2>
+
+                <div className="flex items-center gap-4 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#09101a]">
+                  <UserAvatar
+                    name={adminDisplayName}
+                    imageUrl={String(meData?.avatar_url || "") || undefined}
+                    className="w-14 h-14 shrink-0"
+                  />
+                  <div className="space-y-1.5">
+                    <p className="font-bold text-slate-900 dark:text-white">{adminDisplayName}</p>
+                    <label className="inline-flex cursor-pointer items-center rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 font-semibold spmp-identity-border-hover">
+                      {avatarUploadBusy
+                        ? tr(lang, "جارٍ الرفع...", "Uploading...")
+                        : tr(lang, "تحديث الصورة الشخصية", "Upload New Avatar")}
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="sr-only"
+                        disabled={avatarUploadBusy}
+                        onChange={(event) => void handleUserAvatarUpload(event)}
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {meData ? (
+                  <>
+                    <div>
+                      <label className="block font-semibold mb-1">
+                        {tr(lang, "الاسم الكامل", "Full Name")}
+                      </label>
+                      <input
+                        type="text"
+                        value={String(meData.full_name || "")}
+                        onChange={(e) => setMeData({ ...meData, full_name: e.target.value })}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#09101a]"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-semibold mb-1">
+                          {tr(lang, "رقم الجوال", "Phone")}
+                        </label>
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={String(meData.phone || "")}
+                          onChange={(e) => setMeData({ ...meData, phone: e.target.value })}
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#09101a] font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">
+                          {tr(lang, "المدينة", "City")}
+                        </label>
+                        <input
+                          type="text"
+                          value={String(meData.city || "")}
+                          onChange={(e) => setMeData({ ...meData, city: e.target.value })}
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#09101a]"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">
+                        {tr(lang, "المسمى الوظيفي", "Job Title")}
+                      </label>
+                      <input
+                        type="text"
+                        value={String(meData.job_title || "SPMP Platform Super Admin")}
+                        onChange={(e) => setMeData({ ...meData, job_title: e.target.value })}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#09101a]"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className="px-5 py-2.5 rounded-lg spmp-identity-btn font-bold"
+                    >
+                      {tr(lang, "حفظ بيانات الحساب", "Save Account Details")}
+                    </button>
+                  </>
+                ) : (
+                  <p className="text-slate-500">
+                    {tr(
+                      lang,
+                      "أنت متصل حالياً برمز مشغل المنصة (API Token). سجّل الدخول بحساب البريد وكلمة المرور لتعديل الملف الشخصي.",
+                      "Signed in via operator API token. Sign in with user credentials to edit personal profile fields."
+                    )}
+                  </p>
+                )}
+
+                {/* Unified Super-Admin Portal Identity Theme Quick Selector */}
+                <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+                      <Palette className="w-3.5 h-3.5 spmp-identity-text" />
+                      <span>
+                        {tr(lang, "سمة هوية لوحة الإدارة العليا", "Super-Admin Portal Identity Theme")}
+                      </span>
+                    </span>
+                    <span className="font-mono text-[11px] spmp-identity-text uppercase">
+                      {adminAccentTheme}
+                    </span>
+                  </div>
+                  <IdentityThemeSelector
+                    lang={lang}
+                    value={adminAccentTheme}
+                    compact
+                    onChange={(themeDef) => {
+                      setAdminAccentTheme(themeDef.id);
+                      setStudioForm((prev) => ({ ...prev, adminAccentTheme: themeDef.id }));
+                    }}
+                  />
+                </div>
+              </form>
+
+              <div className="lg:col-span-7 space-y-5">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1522] p-5">
+                  <ChangePasswordForm
+                    lang={lang}
+                    getHeaders={getBearerHeaders}
+                    onDone={(message) =>
+                      setProcModal({
+                        open: true,
+                        status: "success",
+                        title: tr(lang, "تم تحديث كلمة المرور", "Password Updated"),
+                        message,
+                      })
+                    }
+                  />
+                </div>
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1522] p-5">
+                  <ActiveSessionsPanel
+                    lang={lang}
+                    getHeaders={getBearerHeaders}
+                    onCurrentRevoked={() => {
+                      setMeData(null);
+                      setAdminLocked(true);
+                    }}
+                  />
+                </div>
+              </div>
+            </section>
+          )}
         </main>
       </div>
+
+      {/* Quick Jump Command Palette Modal (Ctrl+K) */}
+      {quickJumpOpen && (
+        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs p-4 pt-16 flex items-start justify-center">
+          <div className="w-full max-w-xl rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f1828] shadow-2xl overflow-hidden text-xs">
+            <div className="p-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center gap-2.5">
+              <Search className="w-4 h-4 spmp-identity-text shrink-0" />
+              <input
+                type="text"
+                autoFocus
+                value={quickJumpQuery}
+                onChange={(e) => setQuickJumpQuery(e.target.value)}
+                placeholder={tr(
+                  lang,
+                  "انتقال سريع إلى قسم إداري أو متجر معزول (Ctrl+K)...",
+                  "Jump to Super-Admin tab or isolated store ERP (Ctrl+K)..."
+                )}
+                className="flex-1 bg-transparent outline-none text-slate-900 dark:text-white"
+              />
+              <button
+                type="button"
+                onClick={() => setQuickJumpOpen(false)}
+                className="p-1 text-slate-400 hover:text-slate-900 dark:hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="max-h-80 overflow-y-auto p-3 space-y-3">
+              <div>
+                <p className="px-2 pb-1.5 text-[11px] font-semibold text-slate-400">
+                  {tr(lang, "أقسام إدارة المنصة", "Super-Admin Modules")}
+                </p>
+                <div className="space-y-1">
+                  {navItems
+                    .filter((item) => {
+                      const q = quickJumpQuery.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        item.labelAr.toLowerCase().includes(q) ||
+                        item.labelEn.toLowerCase().includes(q)
+                      );
+                    })
+                    .map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setSection(item.id);
+                          setQuickJumpOpen(false);
+                          setQuickJumpQuery("");
+                        }}
+                        className="w-full flex items-center justify-between px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/70 font-semibold text-start"
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          {item.icon}
+                          <span>{tr(lang, item.labelAr, item.labelEn)}</span>
+                        </span>
+                        <span className="font-mono text-[11px] text-slate-400">
+                          {SECTION_TO_TAB_QUERY[item.id]}
+                        </span>
+                      </button>
+                    ))}
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
+                <p className="px-2 pb-1.5 text-[11px] font-semibold text-slate-400">
+                  {tr(lang, "الدخول المباشر لنظام ERP المتاجر", "Direct Store ERP Workspaces")}
+                </p>
+                <div className="space-y-1">
+                  {state.stores
+                    .filter((st) => {
+                      const q = quickJumpQuery.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        st.slug.toLowerCase().includes(q) ||
+                        st.nameAr.toLowerCase().includes(q) ||
+                        st.nameEn.toLowerCase().includes(q)
+                      );
+                    })
+                    .map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => {
+                          setQuickJumpOpen(false);
+                          setActiveStoreSlug(st.slug);
+                          navigateTo("workspace", st.slug);
+                        }}
+                        className="w-full flex items-center justify-between px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/70 font-semibold text-start"
+                      >
+                        <span>{tr(lang, st.nameAr, st.nameEn)}</span>
+                        <span className="font-mono text-[11px] spmp-identity-text" dir="ltr">
+                          /workspace/{st.slug}
+                        </span>
+                      </button>
+                    ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Provision New Store Modal (Direct / Save Draft / Submit Approval) */}
       {createModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs p-4 flex items-center justify-center overflow-y-auto">
-          <div className="w-full max-w-xl rounded-2xl border border-slate-200 dark:border-[#1c382f] bg-white dark:bg-[#0b1b16] p-6 space-y-4 text-xs shadow-2xl">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-[#1c382f]">
+          <div className="w-full max-w-xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1522] p-6 space-y-4 text-xs shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
               <h2 className="text-base font-bold text-slate-900 dark:text-white">
                 {tr(lang, "تأسيس متجر معزول جديد على المنصة", "Provision New Isolated Store")}
               </h2>
               <button
                 type="button"
                 onClick={() => setCreateModalOpen(false)}
-                className="p-1.5 rounded-lg border border-slate-300 dark:border-[#214237]"
+                className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2751,7 +4019,7 @@ export const PlatformAdminShell: React.FC = () => {
                     value={nameAr}
                     onChange={(e) => setNameAr(e.target.value)}
                     placeholder="شركة حضرموت لقطع الديزل"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#08130f]"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#09101a]"
                   />
                 </div>
                 <div>
@@ -2764,7 +4032,7 @@ export const PlatformAdminShell: React.FC = () => {
                     value={nameEn}
                     onChange={(e) => setNameEn(e.target.value)}
                     placeholder="Hadramout Diesel Parts"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#08130f]"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#09101a]"
                   />
                 </div>
                 <div>
@@ -2777,7 +4045,7 @@ export const PlatformAdminShell: React.FC = () => {
                     dir="ltr"
                     value={slug}
                     onChange={(e) => setSlug(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#08130f] font-mono"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#09101a] font-mono"
                   />
                 </div>
                 <div>
@@ -2789,7 +4057,7 @@ export const PlatformAdminShell: React.FC = () => {
                     dir="ltr"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#08130f] font-mono"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#09101a] font-mono"
                   />
                 </div>
                 <div>
@@ -2798,7 +4066,7 @@ export const PlatformAdminShell: React.FC = () => {
                     type="text"
                     value={cityAr}
                     onChange={(e) => setCityAr(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#08130f]"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#09101a]"
                   />
                 </div>
                 <div>
@@ -2808,7 +4076,7 @@ export const PlatformAdminShell: React.FC = () => {
                     dir="ltr"
                     value={cityEn}
                     onChange={(e) => setCityEn(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#08130f]"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#09101a]"
                   />
                 </div>
                 <div>
@@ -2816,7 +4084,7 @@ export const PlatformAdminShell: React.FC = () => {
                   <select
                     value={planTier}
                     onChange={(e) => setPlanTier(e.target.value as PlanTierId)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#08130f]"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#09101a]"
                   >
                     <option value="starter">Starter</option>
                     <option value="pro">Pro</option>
@@ -2828,7 +4096,7 @@ export const PlatformAdminShell: React.FC = () => {
                   <select
                     value={currency}
                     onChange={(e) => setCurrency(e.target.value as Currency)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#08130f] font-mono"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#09101a] font-mono"
                   >
                     <option value="YER">YER</option>
                     <option value="SAR">SAR</option>
@@ -2842,7 +4110,7 @@ export const PlatformAdminShell: React.FC = () => {
                 <select
                   value={vertical}
                   onChange={(e) => setVertical(e.target.value as PartVertical)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#08130f]"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#09101a]"
                 >
                   <option value="auto_vehicle">
                     {tr(lang, "السيارات والمركبات", "Automotive & Vehicles")}
@@ -2853,12 +4121,24 @@ export const PlatformAdminShell: React.FC = () => {
                 </select>
               </div>
 
+              <div className="space-y-1.5">
+                <label className="block font-bold">
+                  {tr(lang, "هوية المتجر اللونية المعزولة (7 سمات)", "Isolated Store Identity Theme")}
+                </label>
+                <IdentityThemeSelector
+                  lang={lang}
+                  value={newStoreAccentTheme}
+                  compact
+                  onChange={(themeDef) => setNewStoreAccentTheme(themeDef.id)}
+                />
+              </div>
+
               <label className="inline-flex items-center gap-2 cursor-pointer font-semibold">
                 <input
                   type="checkbox"
                   checked={mktOptIn}
                   onChange={(e) => setMktOptIn(e.target.checked)}
-                  className="accent-emerald-600 w-4 h-4"
+                  className="w-4 h-4"
                 />
                 <span>
                   {tr(
@@ -2869,26 +4149,17 @@ export const PlatformAdminShell: React.FC = () => {
                 </span>
               </label>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200 dark:border-[#1c382f]">
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleSaveNewStoreDraft}
-                    className="px-3 py-2 rounded-xl border border-slate-300 dark:border-[#214237] font-bold"
-                  >
-                    {tr(lang, "حفظ كمسودة", "Save Draft")}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSubmitNewStoreForApproval}
-                    className="px-3 py-2 rounded-xl border border-amber-500/60 text-amber-700 dark:text-amber-300 font-bold"
-                  >
-                    {tr(lang, "إرسال للاعتماد", "Submit for Approval")}
-                  </button>
-                </div>
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setCreateModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-semibold"
+                >
+                  {tr(lang, "إلغاء", "Cancel")}
+                </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                  className="px-5 py-2 rounded-xl spmp-identity-btn font-bold"
                 >
                   {tr(lang, "تأسيس وتفعيل فوري", "Provision Immediately")}
                 </button>
@@ -2901,16 +4172,16 @@ export const PlatformAdminShell: React.FC = () => {
       {/* Slide-Over Operator Profile & Store Branding/Domain Drawer */}
       {panelOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex justify-end">
-          <div className="w-full max-w-lg bg-white dark:bg-[#0a1a15] h-full overflow-y-auto p-5 space-y-4 border-s border-slate-200 dark:border-[#18332a]">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-[#18332a]">
+          <div className="w-full max-w-lg bg-white dark:bg-[#0b121e] h-full overflow-y-auto p-5 space-y-4 border-s border-slate-200 dark:border-slate-800">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2 text-xs font-bold">
                 <button
                   type="button"
                   onClick={() => setPanelTab("user_profile")}
                   className={`px-3 py-1.5 rounded-lg ${
                     panelTab === "user_profile"
-                      ? "bg-emerald-600 text-white"
-                      : "border border-slate-300 dark:border-[#214237]"
+                      ? "spmp-identity-btn"
+                      : "border border-slate-300 dark:border-slate-700"
                   }`}
                 >
                   {tr(lang, "ملفي والجلسات", "My Profile & Sessions")}
@@ -2923,17 +4194,17 @@ export const PlatformAdminShell: React.FC = () => {
                   }}
                   className={`px-3 py-1.5 rounded-lg ${
                     panelTab === "store_profile"
-                      ? "bg-emerald-600 text-white"
-                      : "border border-slate-300 dark:border-[#214237]"
+                      ? "spmp-identity-btn"
+                      : "border border-slate-300 dark:border-slate-700"
                   }`}
                 >
-                  {tr(lang, "هوية ونطاق المتجر", "Store Branding & Domain")}
+                  {tr(lang, "هوية ونطاق المتجر", "Store Branding & Theme")}
                 </button>
               </div>
               <button
                 type="button"
                 onClick={() => setPanelOpen(false)}
-                className="p-1.5 rounded-lg border border-slate-300 dark:border-[#214237]"
+                className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2994,7 +4265,7 @@ export const PlatformAdminShell: React.FC = () => {
                       </div>
                       <button
                         type="submit"
-                        className="px-4 py-2 rounded-lg bg-emerald-600 text-white font-bold"
+                        className="px-4 py-2 rounded-lg spmp-identity-btn font-bold"
                       >
                         {tr(lang, "حفظ الملف الشخصي", "Save Profile")}
                       </button>
@@ -3037,7 +4308,7 @@ export const PlatformAdminShell: React.FC = () => {
             {panelTab === "store_profile" && (
               <form
                 onSubmit={handleSaveStoreProfile}
-                className="space-y-2.5 text-xs rounded-xl border border-slate-200 dark:border-[#1c382f] p-4 bg-slate-50 dark:bg-[#0d211b]"
+                className="space-y-3 text-xs rounded-xl border border-slate-200 dark:border-slate-800 p-4 bg-slate-50 dark:bg-[#0d1522]"
               >
                 <label className="block font-bold">{tr(lang, "اختر المتجر", "Select Store")}</label>
                 <select
@@ -3046,7 +4317,7 @@ export const PlatformAdminShell: React.FC = () => {
                     setSelectedStoreSlugForProfile(e.target.value);
                     void loadSelectedStoreProfile(e.target.value);
                   }}
-                  className="w-full px-3 py-2 rounded-lg border bg-white dark:bg-[#091813]"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#09101a]"
                 >
                   {state.stores.map((s) => (
                     <option key={s.id} value={s.slug}>
@@ -3054,13 +4325,57 @@ export const PlatformAdminShell: React.FC = () => {
                     </option>
                   ))}
                 </select>
-                <div className="flex items-center gap-3 rounded-lg border border-slate-200 dark:border-[#1c382f] bg-white/70 dark:bg-[#091813] p-3">
+
+                {/* Per-Store Multi-Color Identity Theme Setup inside Super-Admin Drawer */}
+                <div className="space-y-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-[#09101a] p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold inline-flex items-center gap-1.5">
+                      <Palette className="w-3.5 h-3.5 spmp-identity-text" />
+                      <span>
+                        {tr(lang, "سمة هوية المتجر اللونية (7 سمات)", "Store Multi-Color Identity Theme")}
+                      </span>
+                    </span>
+                    <span className="font-mono text-[11px] text-slate-500" dir="ltr">
+                      {storeProfileForm.primary_color || "#059669"}
+                    </span>
+                  </div>
+                  <IdentityThemeSelector
+                    lang={lang}
+                    value={normalizeIdentityTheme(
+                      storeProfileForm.accent_theme,
+                      "emerald",
+                      storeProfileForm.primary_color
+                    )}
+                    compact
+                    onChange={(themeDef) => {
+                      setStoreProfileForm((prev) => ({
+                        ...prev,
+                        accent_theme: themeDef.id,
+                        primary_color: themeDef.primaryHex,
+                        secondary_color: themeDef.secondaryHex,
+                      }));
+                      setStoreAccentTheme(
+                        selectedStoreSlugForProfile,
+                        themeDef.id,
+                        themeDef.primaryHex,
+                        themeDef.secondaryHex
+                      );
+                    }}
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-[#09101a] p-3">
                   <StoreLogo
                     name={storeProfileForm.brand_name_en || selectedStoreSlugForProfile}
                     imageUrl={storeProfileForm.logo_url}
                     className="w-12 h-12"
                   />
-                  <label className="inline-flex cursor-pointer items-center rounded-lg border border-slate-300 dark:border-[#214237] px-3 py-2 font-semibold">
+                  <StoreLogo
+                    name={storeProfileForm.brand_name_en || selectedStoreSlugForProfile}
+                    imageUrl={storeProfileForm.favicon_url || storeProfileForm.logo_url}
+                    className="w-7 h-7 rounded-md"
+                  />
+                  <label className="inline-flex cursor-pointer items-center rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 font-semibold">
                     {logoUploadBusy
                       ? tr(lang, "جارٍ الرفع...", "Uploading...")
                       : tr(lang, "رفع شعار المتجر", "Upload Store Logo")}
@@ -3072,8 +4387,44 @@ export const PlatformAdminShell: React.FC = () => {
                       onChange={(event) => void handleStoreLogoUpload(event)}
                     />
                   </label>
+                  <label className="inline-flex cursor-pointer items-center rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 font-semibold">
+                    {faviconUploadBusy
+                      ? tr(lang, "جارٍ الرفع...", "Uploading...")
+                      : tr(lang, "رفع Favicon المتجر", "Upload Store Favicon")}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                      className="sr-only"
+                      disabled={faviconUploadBusy}
+                      onChange={(event) => void handleStoreFaviconUpload(event)}
+                    />
+                  </label>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+
+                <WhatsAppBrandPreviewCard
+                  lang={lang}
+                  title={
+                    tr(lang, storeProfileForm.brand_name_ar, storeProfileForm.brand_name_en) ||
+                    selectedStoreSlugForProfile
+                  }
+                  description={
+                    storeProfileForm.subdomain_host ||
+                    `${selectedStoreSlugForProfile}.spareparts-ye.online`
+                  }
+                  shareUrl={buildStorePublicOrigin(selectedStoreSlugForProfile, "store")}
+                  logoUrl={
+                    storeProfileForm.logo_url ||
+                    `/api/v1/brand/stores/${encodeURIComponent(selectedStoreSlugForProfile)}/logo.svg`
+                  }
+                  faviconUrl={
+                    storeProfileForm.favicon_url ||
+                    `/api/v1/brand/stores/${encodeURIComponent(selectedStoreSlugForProfile)}/favicon.svg`
+                  }
+                  whatsappPhone={storeProfileForm.whatsapp || storeProfileForm.phone}
+                  accentColor={storeProfileForm.primary_color || "#059669"}
+                />
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input
                     type="text"
                     value={storeProfileForm.brand_name_ar}
@@ -3081,7 +4432,7 @@ export const PlatformAdminShell: React.FC = () => {
                       setStoreProfileForm({ ...storeProfileForm, brand_name_ar: e.target.value })
                     }
                     placeholder="Brand Name (AR)"
-                    className="px-3 py-2 rounded-lg border bg-white dark:bg-[#091813]"
+                    className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#09101a]"
                   />
                   <input
                     type="text"
@@ -3090,10 +4441,10 @@ export const PlatformAdminShell: React.FC = () => {
                       setStoreProfileForm({ ...storeProfileForm, brand_name_en: e.target.value })
                     }
                     placeholder="Brand Name (EN)"
-                    className="px-3 py-2 rounded-lg border bg-white dark:bg-[#091813]"
+                    className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#09101a]"
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input
                     type="text"
                     value={storeProfileForm.city}
@@ -3101,7 +4452,7 @@ export const PlatformAdminShell: React.FC = () => {
                       setStoreProfileForm({ ...storeProfileForm, city: e.target.value })
                     }
                     placeholder="City"
-                    className="px-3 py-2 rounded-lg border bg-white dark:bg-[#091813]"
+                    className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#09101a]"
                   />
                   <input
                     type="text"
@@ -3110,10 +4461,10 @@ export const PlatformAdminShell: React.FC = () => {
                       setStoreProfileForm({ ...storeProfileForm, phone: e.target.value })
                     }
                     placeholder="Phone"
-                    className="px-3 py-2 rounded-lg border bg-white dark:bg-[#091813]"
+                    className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#09101a]"
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input
                     type="text"
                     value={storeProfileForm.subdomain_host}
@@ -3121,7 +4472,7 @@ export const PlatformAdminShell: React.FC = () => {
                       setStoreProfileForm({ ...storeProfileForm, subdomain_host: e.target.value })
                     }
                     placeholder="<slug>.spareparts-ye.online"
-                    className="px-3 py-2 rounded-lg border bg-white dark:bg-[#091813] font-mono"
+                    className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#09101a] font-mono"
                   />
                   <input
                     type="text"
@@ -3130,7 +4481,7 @@ export const PlatformAdminShell: React.FC = () => {
                       setStoreProfileForm({ ...storeProfileForm, custom_domain: e.target.value })
                     }
                     placeholder="Custom Domain (optional)"
-                    className="px-3 py-2 rounded-lg border bg-white dark:bg-[#091813] font-mono"
+                    className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#09101a] font-mono"
                   />
                 </div>
                 <input
@@ -3140,13 +4491,13 @@ export const PlatformAdminShell: React.FC = () => {
                     setStoreProfileForm({ ...storeProfileForm, tax_or_cr_number: e.target.value })
                   }
                   placeholder="CR / Tax Number"
-                  className="w-full px-3 py-2 rounded-lg border bg-white dark:bg-[#091813]"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#09101a]"
                 />
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-emerald-600 text-white font-bold"
+                  className="px-4 py-2 rounded-lg spmp-identity-btn font-bold"
                 >
-                  {tr(lang, "حفظ ملف المتجر والنطاق", "Save Store Profile & Domain")}
+                  {tr(lang, "حفظ ملف المتجر والهوية والنطاق", "Save Store Profile, Theme & Domain")}
                 </button>
               </form>
             )}

@@ -11,6 +11,7 @@ import {
   Globe,
   KeyRound,
   Lock,
+  Menu,
   MessageCircle,
   Monitor,
   Moon,
@@ -23,6 +24,7 @@ import {
   Sun,
   UserCheck,
   Wallet,
+  X,
 } from "lucide-react";
 import { StoreLogo } from "../components/BrandImages.tsx";
 import { SpmpGoogleMapsHub } from "../components/SpmpGoogleMapsHub.tsx";
@@ -36,6 +38,12 @@ import {
   verifyDocumentInState,
   type QrVerifiedDocumentResult,
 } from "../utils/qrVerify.tsx";
+import { resolvePlatformLogo, resolveStoreLogo } from "../utils/storeBranding.tsx";
+import {
+  buildPlatformWhatsAppUrl,
+  buildStorePublicOrigin,
+  buildWhatsAppHref,
+} from "../utils/whatsappShare.ts";
 
 export const LandingShell: React.FC = () => {
   const {
@@ -68,6 +76,7 @@ export const LandingShell: React.FC = () => {
 
   // Active merchant portals filter
   const [storeSearch, setStoreSearch] = useState("");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const scrollToLandingSection = (sectionId: string, focusFirstInput = false) => {
     const el = document.getElementById(sectionId);
@@ -278,7 +287,7 @@ export const LandingShell: React.FC = () => {
 
       {/* Clean Platform Header */}
       <header className="border-b border-slate-200 dark:border-slate-800/90 bg-white/95 dark:bg-[#0b1324]/95 backdrop-blur">
-        <div className="max-w-[1360px] mx-auto flex flex-wrap items-center justify-between gap-4 px-6 py-3.5">
+        <div className="max-w-[1360px] mx-auto flex items-center justify-between gap-3 px-4 sm:px-6 py-3">
           {/* Platform Brand Identity */}
           <a
             href="#/"
@@ -286,11 +295,13 @@ export const LandingShell: React.FC = () => {
               e.preventDefault();
               navigateTo("landing");
             }}
-            className="flex items-center gap-3 min-w-0 text-start"
+            className="flex items-center gap-2.5 sm:gap-3 min-w-0 text-start"
           >
-            <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-slate-900 dark:bg-[#07101f] border border-slate-800 dark:border-emerald-800/50 font-mono text-xs font-extrabold text-emerald-400 shrink-0">
-              SPMP
-            </span>
+            <StoreLogo
+              name={tr(lang, cfg.platformBrandAr, cfg.platformBrandEn)}
+              imageUrl={resolvePlatformLogo(cfg)}
+              className="w-9 h-9 sm:w-10 sm:h-10 shrink-0"
+            />
             <span className="min-w-0">
               <span className="block text-sm sm:text-base font-bold tracking-tight text-slate-900 dark:text-white truncate">
                 {tr(lang, cfg.platformBrandAr, cfg.platformBrandEn)}
@@ -301,8 +312,8 @@ export const LandingShell: React.FC = () => {
             </span>
           </a>
 
-          {/* Platform Utility & Entry Controls */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0 text-xs">
+          {/* Desktop Platform Utility & Entry Controls */}
+          <div className="hidden md:flex flex-wrap items-center gap-2 shrink-0 text-xs">
             <HeaderStandaloneAndThemeControls />
 
             <button
@@ -353,10 +364,111 @@ export const LandingShell: React.FC = () => {
               <span>{tr(lang, "سجّل متجرك", "Register Your Store")}</span>
             </button>
           </div>
+
+          {/* Mobile Compact Actions + Menu Drawer Button */}
+          <div className="flex md:hidden items-center gap-1.5 shrink-0 text-xs">
+            <button
+              type="button"
+              onClick={() => navigateTo("marketplace")}
+              className="min-h-[44px] inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold whitespace-nowrap"
+            >
+              <Store className="w-3.5 h-3.5" />
+              <span>{tr(lang, "السوق", "Market")}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen((prev) => !prev)}
+              aria-expanded={mobileNavOpen}
+              aria-label={tr(lang, "قائمة المنصة", "Platform menu")}
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#111a2e] text-slate-700 dark:text-slate-200"
+            >
+              {mobileNavOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </button>
+          </div>
         </div>
+
+        {/* Mobile Collapsible Navigation Sheet */}
+        {mobileNavOpen && (
+          <div className="md:hidden border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0b1324] px-4 py-3 space-y-2.5 text-xs">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  scrollToLandingSection("active-portals");
+                }}
+                className="min-h-[44px] px-3 py-2 rounded-lg border border-emerald-600/45 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 font-semibold inline-flex items-center justify-center gap-1.5"
+              >
+                <UserCheck className="w-3.5 h-3.5" />
+                <span>{tr(lang, "بوابات المتاجر", "Store Portals")}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  scrollToLandingSection("store-registration-form", true);
+                }}
+                className="min-h-[44px] px-3 py-2 rounded-lg bg-emerald-600 text-white font-bold inline-flex items-center justify-center gap-1.5"
+              >
+                <Building2 className="w-3.5 h-3.5" />
+                <span>{tr(lang, "سجّل متجرك", "Register Store")}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  navigateTo("global_login");
+                }}
+                className="min-h-[44px] px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#111a2e] font-semibold inline-flex items-center justify-center gap-1.5"
+              >
+                <KeyRound className="w-3.5 h-3.5 text-emerald-500" />
+                <span>{tr(lang, "الدخول الموحد", "Sign In")}</span>
+              </button>
+              <a
+                href={buildPlatformWhatsAppUrl({
+                  lang,
+                  brandAr: cfg.platformBrandAr,
+                  brandEn: cfg.platformBrandEn,
+                  targetPhone: cfg.supportWhatsapp || cfg.supportPhone,
+                })}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[44px] px-3 py-2 rounded-lg border border-emerald-500/40 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 font-bold inline-flex items-center justify-center gap-1.5"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>{tr(lang, "واتساب المنصة", "WhatsApp")}</span>
+              </a>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <HeaderStandaloneAndThemeControls />
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+                  className="min-h-[40px] px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#111a2e] inline-flex items-center gap-1"
+                >
+                  {theme === "dark" ? (
+                    <Sun className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : (
+                    <Moon className="w-3.5 h-3.5 text-slate-600" />
+                  )}
+                  <span>{theme === "dark" ? tr(lang, "فاتح", "Light") : tr(lang, "داكن", "Dark")}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLang(lang === "ar" ? "en" : "ar")}
+                  className="min-h-[40px] px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#111a2e] inline-flex items-center gap-1 font-semibold"
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>{lang === "ar" ? "English" : "العربية"}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </header>
 
-      <main className="max-w-[1360px] mx-auto px-6 py-10 space-y-12">
+      <main className="max-w-[1360px] mx-auto px-4 sm:px-6 py-7 sm:py-10 space-y-10 sm:space-y-12">
         {/* Hero Split: Main Value Proposition + Public QR Voucher & Invoice Verification */}
         <section id="qr-verification" className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
           <div
@@ -594,13 +706,13 @@ export const LandingShell: React.FC = () => {
                     </div>
                     <StoreLogo
                       name={tr(lang, st.nameAr, st.nameEn)}
-                      imageUrl={st.logoUrl}
+                      imageUrl={resolveStoreLogo(st)}
                       className="w-10 h-10 shrink-0"
                     />
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200 dark:border-slate-800/90">
-                    <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+                    <div className="flex items-center gap-2.5 text-xs text-slate-500 dark:text-slate-400">
                       <button
                         type="button"
                         onClick={() => {
@@ -624,17 +736,33 @@ export const LandingShell: React.FC = () => {
                       </button>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveStoreSlug(st.slug);
-                        navigateTo("hub", st.slug);
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
-                    >
-                      <Lock className="w-3 h-3" />
-                      <span>{tr(lang, "دخول", "Enter")}</span>
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <a
+                        href={buildWhatsAppHref(
+                          st.whatsapp || st.phone,
+                          lang === "ar"
+                            ? `${st.nameAr}\n${st.taglineAr}\n${buildStorePublicOrigin(st.slug, "hub")}`
+                            : `${st.nameEn}\n${st.taglineEn}\n${buildStorePublicOrigin(st.slug, "hub")}`
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={tr(lang, "مشاركة رابط المتجر عبر واتساب", "Share store link on WhatsApp")}
+                        className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-emerald-500/40 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors shrink-0"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveStoreSlug(st.slug);
+                          navigateTo("hub", st.slug);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+                      >
+                        <Lock className="w-3 h-3" />
+                        <span>{tr(lang, "دخول", "Enter")}</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))}
@@ -1375,12 +1503,17 @@ export const LandingShell: React.FC = () => {
                 <Phone className="w-4 h-4 text-emerald-500" />
               </a>
               <a
-                href={`https://wa.me/${cfg.supportWhatsapp}`}
+                href={buildPlatformWhatsAppUrl({
+                  lang,
+                  brandAr: cfg.platformBrandAr,
+                  brandEn: cfg.platformBrandEn,
+                  targetPhone: cfg.supportWhatsapp || cfg.supportPhone,
+                })}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="w-full flex items-center justify-between px-4 py-3 rounded-lg border border-emerald-500/40 bg-emerald-50/70 dark:bg-emerald-950/30 hover:bg-emerald-100/70 dark:hover:bg-emerald-950/50 transition-colors text-xs font-bold text-emerald-800 dark:text-emerald-300"
               >
-                <span>{tr(lang, "التواصل المباشر عبر واتساب", "Direct WhatsApp Support")}</span>
+                <span>{tr(lang, "التواصل المباشر ومشاركة المنصة عبر واتساب", "Direct WhatsApp Support & Platform Link")}</span>
                 <MessageCircle className="w-4 h-4 text-emerald-500" />
               </a>
             </div>
@@ -1495,7 +1628,7 @@ export const LandingShell: React.FC = () => {
 
       {/* Quiet Footer */}
       <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0b1324] mt-10">
-        <div className="max-w-[1360px] mx-auto px-6 py-5 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
+        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-5 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
           <span>
             {tr(lang, cfg.platformBrandAr, cfg.platformBrandEn)} — spareparts-ye.online
           </span>

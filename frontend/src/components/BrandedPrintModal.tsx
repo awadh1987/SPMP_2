@@ -17,7 +17,7 @@ import {
   tr,
 } from "../utils/formatters.ts";
 import { QrMatrixSvg, buildDocumentQrCode } from "../utils/qrVerify.tsx";
-import type { StoreBranding } from "../utils/storeBranding.tsx";
+import { resolveStoreLogo, type StoreBranding } from "../utils/storeBranding.tsx";
 import { buildStorePublicOrigin } from "../utils/whatsappShare.ts";
 import { StoreLogo } from "./BrandImages.tsx";
 
@@ -47,7 +47,7 @@ export const BrandedPrintModal: React.FC<BrandedPrintModalProps> = ({
   if (!doc) return null;
 
   const isRtl = lang === "ar";
-  const logoUrl = branding.logoUrl || store.logoUrl || "/static/logo.png";
+  const logoUrl = resolveStoreLogo(store, branding);
   const brandNameAr = branding.brandNameAr || store.nameAr;
   const brandNameEn = branding.brandNameEn || store.nameEn;
   const addressAr = branding.addressAr || store.addressAr || store.cityAr;

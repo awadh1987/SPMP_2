@@ -26,6 +26,7 @@ import {
   MessageSquare,
   Moon,
   PackagePlus,
+  Palette,
   Printer,
   Search,
   Send,
@@ -77,15 +78,17 @@ import {
   UnifiedApprovalsAndDraftsCenter,
   UniversalFormOpsBar,
 } from "../components/UniversalOperationsKit.tsx";
+import { HoverRevealSidebar } from "../components/HoverRevealSidebar.tsx";
 import { useSpmp } from "../context/SpmpContext.tsx";
 import type { OperationalModuleId } from "../types/spmp.ts";
-import { refreshStoreBranding, useStoreBranding } from "../utils/storeBranding.tsx";
+import { refreshStoreBranding, resolveStoreLogo, useStoreBranding } from "../utils/storeBranding.tsx";
 import {
   buildOrderWhatsAppUrl,
   buildQuoteWhatsAppUrl,
   buildWhatsAppHref,
 } from "../utils/whatsappShare.ts";
 import type {
+  AccentThemeId,
   ConditionGrade,
   Currency,
   OrderRecord,
@@ -97,6 +100,11 @@ import type {
   SchematicKind,
   StaffRoleId,
 } from "../types/spmp.ts";
+import {
+  IdentityThemeSelector,
+  getIdentityThemeMeta,
+  normalizeIdentityTheme,
+} from "../utils/identityThemes.ts";
 import {
   STAFF_ROLES,
   computeAvailableBucket,
@@ -168,14 +176,16 @@ export const StoreWorkspaceShell: React.FC = () => {
     submitGovernanceDraft,
     reviewGovernanceItem,
     updateStoreBranding,
+    setStoreAccentTheme,
+    showToast,
     markStoreNotificationsRead,
   } = useSpmp();
   const authToken = useAuthToken();
   const workspaceSession = useStoreWorkspaceSession(activeStore?.id, authToken);
 
   const [section, setSection] = useState<WorkspaceSectionId>("overview");
-  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
-  const [sidebarVisible, setSidebarVisible] = useState<boolean>(true);
+  const [sidebarPinned, setSidebarPinned] = useState<boolean>(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [activeWarehouseFilter, setActiveWarehouseFilter] = useState<string>("all");
   const [globalSearchOpen, setGlobalSearchOpen] = useState<boolean>(false);
@@ -297,6 +307,19 @@ export const StoreWorkspaceShell: React.FC = () => {
     if (typeof profile.tagline_ar === "string") patch.taglineAr = profile.tagline_ar;
     if (typeof profile.tagline_en === "string") patch.taglineEn = profile.tagline_en;
     if (typeof profile.phone === "string") patch.phone = profile.phone;
+    if (typeof profile.primary_color === "string" && /^#[0-9a-f]{6}$/i.test(profile.primary_color)) {
+      patch.primaryColor = profile.primary_color;
+    }
+    if (typeof profile.secondary_color === "string" && /^#[0-9a-f]{6}$/i.test(profile.secondary_color)) {
+      patch.secondaryColor = profile.secondary_color;
+    }
+    if (typeof profile.accent_theme === "string" || typeof profile.primary_color === "string") {
+      patch.accentTheme = normalizeIdentityTheme(
+        typeof profile.accent_theme === "string" ? profile.accent_theme : undefined,
+        activeStore.accentTheme || "emerald",
+        typeof profile.primary_color === "string" ? profile.primary_color : activeStore.primaryColor
+      );
+    }
     refreshStoreBranding(activeStore.slug);
     if (Object.keys(patch).length) updateStoreBranding(activeStore.slug, patch as Parameters<typeof updateStoreBranding>[1]);
   };
@@ -428,6 +451,15 @@ export const StoreWorkspaceShell: React.FC = () => {
   const [brandPhone, setBrandPhone] = useState(activeStore.phone);
   const [brandCurrency, setBrandCurrency] = useState<Currency>(activeStore.defaultCurrency);
   const [brandMktOptIn, setBrandMktOptIn] = useState<boolean>(activeStore.marketplaceOptIn);
+  const [brandAccentTheme, setBrandAccentTheme] = useState<AccentThemeId>(() =>
+    normalizeIdentityTheme(activeStore.accentTheme, "emerald", activeStore.primaryColor)
+  );
+  const [brandPrimaryColor, setBrandPrimaryColor] = useState<string>(
+    activeStore.primaryColor || "#059669"
+  );
+  const [brandSecondaryColor, setBrandSecondaryColor] = useState<string>(
+    activeStore.secondaryColor || "#0f172a"
+  );
 
   // SaaS Subscription Proof form inside Billing
   const [subPlanTier, setSubPlanTier] = useState<PlanTierId>(activeStore.planTier);
@@ -444,6 +476,15 @@ export const StoreWorkspaceShell: React.FC = () => {
     setBrandPhone(activeStore.phone);
     setBrandCurrency(activeStore.defaultCurrency);
     setBrandMktOptIn(activeStore.marketplaceOptIn);
+    const resolvedAccent = normalizeIdentityTheme(
+      activeStore.accentTheme,
+      "emerald",
+      activeStore.primaryColor
+    );
+    const meta = getIdentityThemeMeta(resolvedAccent);
+    setBrandAccentTheme(resolvedAccent);
+    setBrandPrimaryColor(activeStore.primaryColor || meta.primaryHex);
+    setBrandSecondaryColor(activeStore.secondaryColor || meta.secondaryHex);
     setNewCurrency(activeStore.defaultCurrency);
     setQuoteCurrency(activeStore.defaultCurrency);
     setSubPlanTier(activeStore.planTier);
@@ -801,6 +842,54 @@ export const StoreWorkspaceShell: React.FC = () => {
     setQuoteNote("");
   };
 
+  const syncStoreIdentityThemeToServer = (
+    themeId: AccentThemeId,
+    primaryHex: string,
+    secondaryHex: string
+  ) => {
+    const slug = activeStore.slug;
+    const headers = { "Content-Type": "application/json", ...getBearerHeaders() };
+    void fetch(`/api/v1/stores/${encodeURIComponent(slug)}/profile`, {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({
+        accent_theme: themeId,
+        primary_color: primaryHex,
+        secondary_color: secondaryHex,
+      }),
+    })
+      .then((res) => {
+        if (res.ok) refreshStoreBranding(slug);
+      })
+      .catch(() => undefined);
+  };
+
+  const handleSelectStoreIdentityTheme = (
+    themeId: AccentThemeId,
+    primaryHex: string,
+    secondaryHex: string,
+    announce = false
+  ) => {
+    if (!canSettings) return;
+    setBrandAccentTheme(themeId);
+    setBrandPrimaryColor(primaryHex);
+    setBrandSecondaryColor(secondaryHex);
+    setStoreAccentTheme(activeStore.slug, themeId);
+    updateStoreBranding(activeStore.slug, {
+      accentTheme: themeId,
+      primaryColor: primaryHex,
+      secondaryColor: secondaryHex,
+    });
+    syncStoreIdentityThemeToServer(themeId, primaryHex, secondaryHex);
+    if (announce) {
+      const meta = getIdentityThemeMeta(themeId);
+      showToast(
+        `تم تفعيل هوية المتجر اللونية: ${meta.labelAr}`,
+        `Store identity theme applied: ${meta.labelEn}`
+      );
+    }
+  };
+
   const handleSaveBranding = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canSettings) return;
@@ -814,7 +903,11 @@ export const StoreWorkspaceShell: React.FC = () => {
       phone: brandPhone.trim(),
       defaultCurrency: brandCurrency,
       marketplaceOptIn: brandMktOptIn,
+      accentTheme: brandAccentTheme,
+      primaryColor: brandPrimaryColor,
+      secondaryColor: brandSecondaryColor,
     });
+    syncStoreIdentityThemeToServer(brandAccentTheme, brandPrimaryColor, brandSecondaryColor);
   };
 
   const handleSubmitSaasSubscriptionProof = (e: React.FormEvent) => {
@@ -1061,163 +1154,206 @@ export const StoreWorkspaceShell: React.FC = () => {
   const activeNavObj = allNavItems.find((n) => n.id === section) || allNavItems[0];
   const activeGroupObj =
     navGroups.find((g) => g.items.some((i) => i.id === section)) || navGroups[0];
-  const CollapseIcon =
-    (lang === "ar" && !sidebarCollapsed) || (lang === "en" && sidebarCollapsed)
-      ? ChevronRight
-      : ChevronLeft;
+  const resolvedLogoUrl = resolveStoreLogo(activeStore, workspaceBranding);
 
   const handleStoreSignOut = () => {
     setUserMenuOpen(false);
+    setMobileSidebarOpen(false);
     clearAuthToken();
     setWorkspaceLocked(true);
     navigateTo("store_login", activeStore.slug);
   };
 
+  const handleHeaderMenuToggle = () => {
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      setMobileSidebarOpen((v) => !v);
+    } else {
+      setSidebarPinned((v) => !v);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-[#071410] text-slate-900 dark:text-emerald-50 flex">
-      {/* Collapsible 6-Group Enterprise ERP Sidebar (Matches Reference Screenshots 8–15) */}
-      {sidebarVisible && (
-        <aside
-          className={`no-print border-e border-slate-200 dark:border-[#18332a] bg-white dark:bg-[#0a1a15] flex flex-col justify-between shrink-0 transition-all duration-150 ${
-            sidebarCollapsed ? "w-18" : "w-72"
-          }`}
-        >
-          <div className="p-3 space-y-3 overflow-y-auto">
-            {/* Store Identity & Collapse Button */}
-            <div className="flex items-center justify-between gap-2 px-1.5 py-1 border-b border-slate-200 dark:border-[#18332a] pb-3">
-              {!sidebarCollapsed && (
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <StoreLogo
-                    name={tr(lang, activeStore.nameAr, activeStore.nameEn)}
-                    imageUrl={workspaceBranding.logoUrl || activeStore.logoDataUrl || activeStore.logoUrl}
-                    className="w-9 h-9 shrink-0"
-                  />
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-slate-900 dark:text-emerald-50 truncate">
-                      {tr(lang, activeStore.nameAr, activeStore.nameEn)}
-                    </p>
-                    <p className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400 truncate">
-                      {activeStore.slug}
-                    </p>
-                  </div>
-                </div>
-              )}
-              <button
-                type="button"
-                onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-                title={tr(lang, "طي / توسيع القائمة الجانبية", "Collapse / Expand Sidebar")}
-                className="p-2 rounded-lg border border-slate-200 dark:border-[#214237] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#112820] shrink-0"
-              >
-                <CollapseIcon className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* 6 Collapsible Accordion Navigation Groups */}
-            <nav className="space-y-2.5">
-              {navGroups.map((group) => {
-                const isGroupCollapsed = Boolean(collapsedGroups[group.id]);
+      {/* Hover-Reveal & Mobile Off-Canvas 6-Group Enterprise ERP Sidebar */}
+      <HoverRevealSidebar
+        lang={lang}
+        variant="emerald"
+        mobileOpen={mobileSidebarOpen}
+        onCloseMobile={() => setMobileSidebarOpen(false)}
+        pinned={sidebarPinned}
+        onTogglePin={() => setSidebarPinned((v) => !v)}
+        railContent={
+          <div className="flex flex-col items-center justify-between h-full w-full gap-2">
+            <div className="flex flex-col items-center gap-1.5 w-full">
+              <StoreLogo
+                name={tr(lang, activeStore.nameAr, activeStore.nameEn)}
+                imageUrl={resolvedLogoUrl}
+                className="w-9 h-9 mb-1"
+              />
+              {allNavItems.map((item) => {
+                const isCurrent = section === item.id;
                 return (
-                  <div key={group.id} className="space-y-1">
-                    {!sidebarCollapsed && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setCollapsedGroups((prev) => ({
-                            ...prev,
-                            [group.id]: !prev[group.id],
-                          }))
-                        }
-                        className="w-full px-2.5 py-1 flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-emerald-200 transition-colors"
-                      >
-                        <span className="truncate">
-                          {tr(lang, group.groupLabelAr, group.groupLabelEn)}
-                        </span>
-                        <ChevronDown
-                          className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
-                            isGroupCollapsed ? "-rotate-90" : ""
-                          }`}
-                        />
-                      </button>
+                  <button
+                    key={item.id}
+                    type="button"
+                    title={tr(lang, item.labelAr, item.labelEn)}
+                    onClick={() => setSection(item.id)}
+                    className={`relative w-10 h-10 rounded-xl flex items-center justify-center transition-colors ${
+                      isCurrent
+                        ? "bg-emerald-600 text-white shadow-xs"
+                        : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#112820]"
+                    }`}
+                  >
+                    {item.icon}
+                    {item.badge !== undefined && (
+                      <span className="absolute -top-0.5 -end-0.5 min-w-4 h-4 px-1 rounded-full bg-emerald-500 text-slate-950 font-mono text-[9px] font-bold flex items-center justify-center tabular-nums">
+                        {item.badge}
+                      </span>
                     )}
-                    {(!isGroupCollapsed || sidebarCollapsed) &&
-                      group.items.map((item) => {
-                        const isCurrent = section === item.id;
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            title={tr(lang, item.labelAr, item.labelEn)}
-                            onClick={() => setSection(item.id)}
-                            className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-semibold transition-colors ${isCurrent
-                                ? "bg-emerald-600 text-white"
-                                : "text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#112820]"
-                              }`}
-                          >
-                            <span className="inline-flex items-center gap-2.5 min-w-0">
-                              {item.icon}
-                              {!sidebarCollapsed && (
-                                <span className="truncate">{tr(lang, item.labelAr, item.labelEn)}</span>
-                              )}
-                            </span>
-                            {!sidebarCollapsed && item.badge !== undefined && (
-                              <span
-                                className={`font-mono text-[11px] tabular-nums ${isCurrent
-                                    ? "text-emerald-100"
-                                    : "text-emerald-700 dark:text-emerald-400"
-                                  }`}
-                              >
-                                {item.badge}
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                  </div>
+                  </button>
                 );
               })}
-            </nav>
-          </div>
-
-          {/* Sidebar Bottom Identity & Sign-Out Card (Matches Reference Screenshots 8–15) */}
-          <div className="p-3 border-t border-slate-200 dark:border-[#18332a] space-y-2 text-xs">
-            {!sidebarCollapsed && (
-              <div className="px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-[#0d201a] border border-slate-200/80 dark:border-[#1c382f] space-y-0.5">
-                <p className="font-bold text-slate-900 dark:text-emerald-50 truncate">
-                  {tr(lang, activeStore.nameAr, activeStore.nameEn)}
-                </p>
-                <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-semibold truncate">
-                  {labelStaffRole(lang, activeStaffRole)}
-                </p>
-              </div>
-            )}
+            </div>
             <button
               type="button"
               onClick={handleStoreSignOut}
               title={tr(lang, "تسجيل الخروج", "Sign Out")}
-              className="w-full py-2 px-3 rounded-lg border border-rose-500/50 bg-rose-500/10 hover:bg-rose-600 text-rose-700 dark:text-rose-300 hover:text-white font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+              className="w-10 h-10 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-300 flex items-center justify-center shrink-0"
             >
-              <LogOut className="w-3.5 h-3.5 shrink-0" />
-              {!sidebarCollapsed && <span>{tr(lang, "تسجيل الخروج", "Sign Out")}</span>}
+              <LogOut className="w-4 h-4" />
             </button>
           </div>
-        </aside>
-      )}
+        }
+      >
+        <div className="p-3 space-y-3 overflow-y-auto flex-1">
+          {/* Store Identity Header */}
+          <div className="flex items-center justify-between gap-2 px-1.5 py-1 border-b border-slate-200 dark:border-[#18332a] pb-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <StoreLogo
+                name={tr(lang, activeStore.nameAr, activeStore.nameEn)}
+                imageUrl={resolvedLogoUrl}
+                className="w-9 h-9 shrink-0"
+              />
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-900 dark:text-emerald-50 truncate">
+                  {tr(lang, activeStore.nameAr, activeStore.nameEn)}
+                </p>
+                <p className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400 truncate">
+                  {activeStore.slug}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* 6 Collapsible Accordion Navigation Groups */}
+          <nav className="space-y-2.5">
+            {navGroups.map((group) => {
+              const isGroupCollapsed = Boolean(collapsedGroups[group.id]);
+              return (
+                <div key={group.id} className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCollapsedGroups((prev) => ({
+                        ...prev,
+                        [group.id]: !prev[group.id],
+                      }))
+                    }
+                    className="w-full px-2.5 py-1 flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-emerald-200 transition-colors"
+                  >
+                    <span className="truncate">
+                      {tr(lang, group.groupLabelAr, group.groupLabelEn)}
+                    </span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
+                        isGroupCollapsed ? "-rotate-90" : ""
+                      }`}
+                    />
+                  </button>
+                  {!isGroupCollapsed &&
+                    group.items.map((item) => {
+                      const isCurrent = section === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          title={tr(lang, item.labelAr, item.labelEn)}
+                          onClick={() => {
+                            setSection(item.id);
+                            setMobileSidebarOpen(false);
+                          }}
+                          className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-xs font-semibold transition-colors ${
+                            isCurrent
+                              ? "bg-emerald-600 text-white"
+                              : "text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#112820]"
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-2.5 min-w-0">
+                            {item.icon}
+                            <span className="truncate">{tr(lang, item.labelAr, item.labelEn)}</span>
+                          </span>
+                          {item.badge !== undefined && (
+                            <span
+                              className={`font-mono text-[11px] tabular-nums ${
+                                isCurrent
+                                  ? "text-emerald-100"
+                                  : "text-emerald-700 dark:text-emerald-400"
+                              }`}
+                            >
+                              {item.badge}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                </div>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Sidebar Bottom Identity & Sign-Out Card */}
+        <div className="p-3 border-t border-slate-200 dark:border-[#18332a] space-y-2 text-xs shrink-0">
+          <div className="px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-[#0d201a] border border-slate-200/80 dark:border-[#1c382f] space-y-0.5">
+            <p className="font-bold text-slate-900 dark:text-emerald-50 truncate">
+              {tr(lang, activeStore.nameAr, activeStore.nameEn)}
+            </p>
+            <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-semibold truncate">
+              {labelStaffRole(lang, activeStaffRole)}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleStoreSignOut}
+            title={tr(lang, "تسجيل الخروج", "Sign Out")}
+            className="w-full py-2.5 px-3 rounded-lg border border-rose-500/50 bg-rose-500/10 hover:bg-rose-600 text-rose-700 dark:text-rose-300 hover:text-white font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+          >
+            <LogOut className="w-3.5 h-3.5 shrink-0" />
+            <span>{tr(lang, "تسجيل الخروج", "Sign Out")}</span>
+          </button>
+        </div>
+      </HoverRevealSidebar>
 
       {/* Main Workspace Canvas */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Single Isolated Store ERP Header (Matches Reference Screenshot 8) */}
-        <header className="no-print border-b border-slate-200 dark:border-[#18332a] bg-white dark:bg-[#0a1a15] px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
-          {/* Start: Sidebar Toggle + Group / Section Breadcrumb */}
-          <div className="flex items-center gap-2.5 text-xs sm:text-sm min-w-0">
+        {/* Single Isolated Store ERP Header */}
+        <header className="no-print border-b border-slate-200 dark:border-[#18332a] bg-white dark:bg-[#0a1a15] px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+          {/* Start: Sidebar Toggle + Brand Logo + Group / Section Breadcrumb */}
+          <div className="flex items-center gap-2 text-xs sm:text-sm min-w-0">
             <button
               type="button"
-              onClick={() => setSidebarVisible((v) => !v)}
-              title={sidebarVisible ? tr(lang, "إخفاء القائمة", "Hide Sidebar") : tr(lang, "إظهار القائمة", "Show Sidebar")}
-              aria-label={sidebarVisible ? tr(lang, "إخفاء القائمة", "Hide Sidebar") : tr(lang, "إظهار القائمة", "Show Sidebar")}
-              className="p-2 rounded-lg border border-slate-200 dark:border-[#214237] bg-slate-50 dark:bg-[#0e221c] hover:border-emerald-600 text-slate-700 dark:text-slate-200 transition-colors shrink-0"
+              onClick={handleHeaderMenuToggle}
+              title={tr(lang, "فتح القائمة / تثبيت القائمة الجانبية", "Open Menu / Pin Sidebar")}
+              aria-label={tr(lang, "فتح القائمة الجانبية", "Toggle Navigation Menu")}
+              className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-[#214237] bg-slate-50 dark:bg-[#0e221c] hover:border-emerald-600 text-slate-700 dark:text-slate-200 transition-colors shrink-0"
             >
               <Menu className="w-4 h-4" />
             </button>
+            <StoreLogo
+              name={tr(lang, activeStore.nameAr, activeStore.nameEn)}
+              imageUrl={resolvedLogoUrl}
+              className="w-7 h-7 lg:hidden shrink-0"
+            />
 
             <span className="hidden md:inline text-slate-500 dark:text-slate-400 truncate">
               {tr(lang, activeGroupObj.groupLabelAr, activeGroupObj.groupLabelEn).replace(/^\d+\.\s*/, "")}
@@ -1334,7 +1470,7 @@ export const StoreWorkspaceShell: React.FC = () => {
               </button>
 
               {userMenuOpen && (
-                <div className="absolute end-0 mt-2 w-72 rounded-xl border border-slate-200 dark:border-[#1f3d33] bg-white dark:bg-[#0c1d17] shadow-xl p-3 z-40 space-y-2.5 text-xs">
+                <div className="absolute end-0 mt-2 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-200 dark:border-[#1f3d33] bg-white dark:bg-[#0c1d17] shadow-xl p-3 z-40 space-y-2.5 text-xs">
                   <div className="pb-2.5 border-b border-slate-200 dark:border-[#1c382f] space-y-0.5">
                     <p className="font-bold text-slate-900 dark:text-white truncate">
                       {String(meData?.full_name || tr(lang, "مدير النظام", "Store Administrator"))}
@@ -1441,18 +1577,11 @@ export const StoreWorkspaceShell: React.FC = () => {
         <main className="flex-1 p-3 sm:p-6 space-y-6 max-w-[1380px] w-full mx-auto min-w-0">
           {section !== "governance" &&
             section !== "team_chat" &&
-            section !== "overview" && (
+            section !== "overview" &&
+            section !== "rbac_settings" && (
               <UniversalFormOpsBar
                 scope="store"
                 storeSlug={activeStore.slug}
-                enableDraftsAndApprovals={
-                  section === "catalog" ||
-                  section === "procurement" ||
-                  section === "warehouses" ||
-                  section === "dispatch_pod" ||
-                  section === "treasury_accounting" ||
-                  section === "rbac_settings"
-                }
                 module={
                   (
                     {
@@ -2544,8 +2673,173 @@ export const StoreWorkspaceShell: React.FC = () => {
                 ) : cpSection === "team" ? (
                   <StoreTeamPanel lang={lang} slug={profileStoreSlug} getHeaders={getBearerHeaders} isOwner={storeAuthority.isOwner} currentUserId={String(meData.user_id || "")} notify={notifyPanel} />
                 ) : (
-                  <StoreBrandingStudio lang={lang} slug={profileStoreSlug} getHeaders={getBearerHeaders} isOwner={storeAuthority.isOwner} notify={notifyPanel} onSaved={applySavedBranding} />
+                  <StoreBrandingStudio
+                    lang={lang}
+                    slug={profileStoreSlug}
+                    getHeaders={getBearerHeaders}
+                    isOwner={storeAuthority.isOwner}
+                    notify={notifyPanel}
+                    onSaved={applySavedBranding}
+                    onThemePreview={(themeId, primaryHex, secondaryHex) => {
+                      setStoreAccentTheme(profileStoreSlug, themeId);
+                      updateStoreBranding(profileStoreSlug, {
+                        accentTheme: themeId,
+                        primaryColor: primaryHex,
+                        secondaryColor: secondaryHex,
+                      });
+                    }}
+                  />
                 )}
+              </section>
+
+              {/* Dedicated Per-Store Multi-Color Identity Theme Studio (always reachable in Store Settings) */}
+              <section className="rounded-xl border border-slate-200 dark:border-[#1c382f] bg-white dark:bg-[#0b1b16] p-4 sm:p-6 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900 dark:text-white inline-flex items-center gap-2">
+                      <Palette className="w-4 h-4 spmp-identity-text" />
+                      <span>
+                        {tr(
+                          lang,
+                          "سمات الهوية اللونية المتعددة للمتجر",
+                          "Per-Store Multi-Color Identity Themes"
+                        )}
+                      </span>
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      {tr(
+                        lang,
+                        "اختر الهوية اللونية الخاصة بهذا المتجر بشكل مستقل عن بوابة مدير المنصة وعن المتاجر الأخرى — تنعكس فوراً على لوحة المتجر وواجهة المتجر وبوابة العملاء.",
+                        "Configure this store's dedicated color identity independently from the Super Admin Portal and other stores — reflected immediately across Store ERP, Storefront, and Client Portal."
+                      )}
+                    </p>
+                  </div>
+                  <div className="inline-flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                    <span
+                      className="w-3.5 h-3.5 rounded-full ring-1 ring-black/10 dark:ring-white/20 shrink-0"
+                      style={{ backgroundColor: brandPrimaryColor }}
+                    />
+                    <span className="font-semibold text-slate-800 dark:text-slate-200">
+                      {tr(
+                        lang,
+                        getIdentityThemeMeta(brandAccentTheme).labelAr,
+                        getIdentityThemeMeta(brandAccentTheme).labelEn
+                      )}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono" dir="ltr">
+                      {activeStore.slug}
+                    </span>
+                  </div>
+                </div>
+
+                <IdentityThemeSelector
+                  lang={lang}
+                  value={brandAccentTheme}
+                  disabled={!canSettings}
+                  onChange={(t) =>
+                    handleSelectStoreIdentityTheme(t.id, t.primaryHex, t.secondaryHex, true)
+                  }
+                />
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 text-xs">
+                  <div>
+                    <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                      {tr(lang, "درجة اللون الأساسي للمتجر", "Store Primary Hex")}
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="color"
+                        disabled={!canSettings}
+                        aria-label="Store Primary Color"
+                        value={
+                          /^#[0-9a-f]{6}$/i.test(brandPrimaryColor) ? brandPrimaryColor : "#059669"
+                        }
+                        onChange={(e) => {
+                          const hex = e.target.value;
+                          const resolved = normalizeIdentityTheme(brandAccentTheme, "emerald", hex);
+                          handleSelectStoreIdentityTheme(resolved, hex, brandSecondaryColor, false);
+                        }}
+                        className="h-9 w-11 rounded border border-slate-300 dark:border-slate-700 bg-transparent cursor-pointer disabled:opacity-50"
+                      />
+                      <input
+                        type="text"
+                        dir="ltr"
+                        disabled={!canSettings}
+                        value={brandPrimaryColor}
+                        onChange={(e) => setBrandPrimaryColor(e.target.value)}
+                        className="w-full px-3 py-2 font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 disabled:opacity-50"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                      {tr(lang, "درجة اللون الثانوي للمتجر", "Store Secondary Hex")}
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="color"
+                        disabled={!canSettings}
+                        aria-label="Store Secondary Color"
+                        value={
+                          /^#[0-9a-f]{6}$/i.test(brandSecondaryColor)
+                            ? brandSecondaryColor
+                            : "#0f172a"
+                        }
+                        onChange={(e) => {
+                          const hex = e.target.value;
+                          handleSelectStoreIdentityTheme(
+                            brandAccentTheme,
+                            brandPrimaryColor,
+                            hex,
+                            false
+                          );
+                        }}
+                        className="h-9 w-11 rounded border border-slate-300 dark:border-slate-700 bg-transparent cursor-pointer disabled:opacity-50"
+                      />
+                      <input
+                        type="text"
+                        dir="ltr"
+                        disabled={!canSettings}
+                        value={brandSecondaryColor}
+                        onChange={(e) => setBrandSecondaryColor(e.target.value)}
+                        className="w-full px-3 py-2 font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 disabled:opacity-50"
+                      />
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 flex items-center justify-between gap-3 bg-slate-50/70 dark:bg-slate-900/50">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <StoreLogo
+                        name={brandNameEn || activeStore.slug}
+                        imageUrl={resolveStoreLogo(activeStore, workspaceBranding)}
+                        className="w-9 h-9 shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <p className="font-bold truncate text-slate-900 dark:text-white">
+                          {tr(lang, brandNameAr, brandNameEn)}
+                        </p>
+                        <p className="text-[11px] text-slate-500 truncate">
+                          {tr(lang, "معاينة زر الهوية النشط", "Active store CTA preview")}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!canSettings}
+                      onClick={() =>
+                        handleSelectStoreIdentityTheme(
+                          brandAccentTheme,
+                          brandPrimaryColor,
+                          brandSecondaryColor,
+                          true
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-lg spmp-identity-btn font-bold whitespace-nowrap shrink-0 disabled:opacity-50"
+                    >
+                      {tr(lang, "تثبيت السمة", "Apply Theme")}
+                    </button>
+                  </div>
+                </div>
               </section>
 
               {/* RBAC 6-Role Matrix & JSON Snapshot Backup/Restore */}
@@ -2691,7 +2985,7 @@ export const StoreWorkspaceShell: React.FC = () => {
                       <button
                         type="submit"
                         disabled={!canSettings}
-                        className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 disabled:cursor-not-allowed text-white font-semibold transition-colors"
+                        className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg spmp-identity-btn disabled:opacity-45 disabled:cursor-not-allowed font-semibold transition-colors"
                       >
                         {!canSettings && <Lock className="w-3.5 h-3.5" />}
                         <span>{tr(lang, "حفظ هوية المتجر", "Save Store Branding")}</span>
@@ -2960,6 +3254,14 @@ export const StoreWorkspaceShell: React.FC = () => {
                   isOwner={storeAuthority.isOwner}
                   notify={notifyPanel}
                   onSaved={applySavedBranding}
+                  onThemePreview={(themeId, primaryHex, secondaryHex) => {
+                    setStoreAccentTheme(profileStoreSlug, themeId);
+                    updateStoreBranding(profileStoreSlug, {
+                      accentTheme: themeId,
+                      primaryColor: primaryHex,
+                      secondaryColor: secondaryHex,
+                    });
+                  }}
                 />
               )}
             </div>
@@ -2992,19 +3294,6 @@ export const StoreWorkspaceShell: React.FC = () => {
               onSubmit={handleAddPartSubmit}
               className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs"
             >
-              <div className="sm:col-span-2">
-                <UniversalFormOpsBar
-                  compact
-                  enableDraftsAndApprovals
-                  scope="store"
-                  storeSlug={activeStore.slug}
-                  module="catalog"
-                  formKey={`add_part_${activeStore.slug}`}
-                  titleAr="نموذج إضافة قطعة غيار جديدة"
-                  titleEn="Add New Spare Part Form"
-                  approvalActionType="create_part"
-                />
-              </div>
               <div>
                 <label className="block font-semibold mb-1">SKU *</label>
                 <input
@@ -3163,7 +3452,7 @@ export const StoreWorkspaceShell: React.FC = () => {
                 <label className="block font-semibold mb-1">
                   {tr(lang, "الشركة والموديل والسنوات", "Make, Model & Years")}
                 </label>
-                <div className="grid grid-cols-4 gap-1.5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                   <input
                     type="text"
                     value={newMake}
@@ -3591,6 +3880,16 @@ export const StoreWorkspaceShell: React.FC = () => {
             </div>
 
             <form onSubmit={handleDirectGrnSubmit} className="space-y-3">
+              <UniversalFormOpsBar
+                compact
+                enableDraftsAndApprovals
+                scope="store"
+                storeSlug={activeStore.slug}
+                module="procurement"
+                formKey={`direct_grn_${activeStore.slug}`}
+                titleAr="قيد استلام بضاعة وترحيل مخزون وذمم موردين (GRN -> GL)"
+                titleEn="Direct GRN Receipt & Inventory/AP Ledger Posting"
+              />
               <div>
                 <label className="block font-semibold mb-1">
                   {tr(lang, "المورد *", "Vendor *")}
@@ -3642,7 +3941,7 @@ export const StoreWorkspaceShell: React.FC = () => {
                 </select>
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div>
                   <label className="block font-semibold mb-1">
                     {tr(lang, "الوحدة", "Unit")}

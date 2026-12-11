@@ -21,6 +21,12 @@ import {
   type LocalDbTelemetry,
   type LocalOutboxMutation,
 } from "../utils/localDbSyncEngine.ts";
+import {
+  IDENTITY_THEME_CATALOG,
+  getIdentityThemeMeta,
+  isAccentThemeId,
+  normalizeIdentityTheme,
+} from "../utils/identityThemes.ts";
 import type {
   AccentThemeId,
   ApprovalActionType,
@@ -271,6 +277,9 @@ interface CreateStoreInput {
   planTier: PlanTierId;
   primaryVertical: PartVertical;
   marketplaceOptIn: boolean;
+  accentTheme?: AccentThemeId;
+  primaryColor?: string;
+  secondaryColor?: string;
 }
 
 export interface InstantProvisionStoreInput {
@@ -515,9 +524,19 @@ interface SpmpContextValue {
   resetSampleData: () => void;
   showToast: (msgAr: string, msgEn: string) => void;
   toasts: ToastMessage[];
-  // Next-Gen Accent Themes & Lighten-Line Glow Controls
+  // Next-Gen Accent Themes & Lighten-Line Glow Controls (Surface-Scoped)
   accentTheme: AccentThemeId;
   setAccentTheme: (theme: AccentThemeId) => void;
+  adminAccentTheme: AccentThemeId;
+  setAdminAccentTheme: (theme: AccentThemeId) => void;
+  platformAccentTheme: AccentThemeId;
+  setPlatformAccentTheme: (theme: AccentThemeId) => void;
+  setStoreAccentTheme: (
+    storeSlug: string,
+    theme: AccentThemeId,
+    primaryColorHex?: string,
+    secondaryColorHex?: string
+  ) => void;
   cycleAccentTheme: () => void;
   glowIntensity: GlowIntensityId;
   setGlowIntensity: (level: GlowIntensityId) => void;
@@ -589,6 +608,10 @@ function parseHashToRoute(hash: string, validSlugs: string[]): { shell: ShellId;
     const slug = clean.slice("/store/".length).split("/")[0];
     return { shell: "storefront", slug: validSlugs.includes(slug) ? slug : validSlugs[0] };
   }
+  if (clean.startsWith("/s/")) {
+    const slug = clean.slice("/s/".length).split("/")[0];
+    return { shell: "storefront", slug: validSlugs.includes(slug) ? slug : validSlugs[0] };
+  }
   if (clean.startsWith("/portal/")) {
     const slug = clean.slice("/portal/".length).split("/")[0];
     return { shell: "portal", slug: validSlugs.includes(slug) ? slug : validSlugs[0] };
@@ -648,9 +671,28 @@ export const SpmpProvider: React.FC<{ children: React.ReactNode }> = ({ children
           Array.isArray(parsed.dispatchTrips)
         ) {
           const fallback = createInitialSpmpState();
+          const upgradedStores = parsed.stores.map((st) => {
+            const seedMatch = fallback.stores.find((f) => f.slug === st.slug);
+            const resolvedTheme = st.accentTheme
+              ? normalizeIdentityTheme(st.accentTheme, seedMatch?.accentTheme || "emerald", st.primaryColor)
+              : seedMatch?.accentTheme || normalizeIdentityTheme(undefined, "emerald", st.primaryColor);
+            const themeMeta = getIdentityThemeMeta(resolvedTheme);
+            return {
+              ...st,
+              accentTheme: resolvedTheme,
+              primaryColor: st.primaryColor || seedMatch?.primaryColor || themeMeta.primaryHex,
+              secondaryColor: st.secondaryColor || seedMatch?.secondaryColor || themeMeta.secondaryHex,
+              logoUrl:
+                st.logoUrl && st.logoUrl !== "/static/logo.png"
+                  ? st.logoUrl
+                  : `/api/v1/brand/stores/${st.slug}/logo.svg`,
+              faviconUrl: st.faviconUrl || `/api/v1/brand/stores/${st.slug}/favicon.svg`,
+            };
+          });
           return {
             ...fallback,
             ...parsed,
+            stores: upgradedStores,
             workshopClients: Array.isArray(parsed.workshopClients)
               ? parsed.workshopClients
               : fallback.workshopClients,
@@ -702,19 +744,19 @@ export const SpmpProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return "dark";
   });
 
-  const [accentTheme, setAccentThemeState] = useState<AccentThemeId>(() => {
+  const [platformAccentTheme, setAccentThemeState] = useState<AccentThemeId>(() => {
     try {
       const raw = localStorage.getItem(STORAGE_PREFS_KEY);
       if (raw) {
         const p = JSON.parse(raw);
-        if (["emerald", "cobalt", "amber", "teal"].includes(p.accentTheme)) {
-          return p.accentTheme as AccentThemeId;
+        if (isAccentThemeId(p.accentTheme)) {
+          return p.accentTheme;
         }
       }
     } catch {
       // ignore
     }
-    return state.platformConfig?.defaultAccentTheme || "emerald";
+    return normalizeIdentityTheme(state.platformConfig?.defaultAccentTheme, "emerald");
   });
 
   const [glowIntensity, setGlowIntensityState] = useState<GlowIntensityId>(() => {
@@ -759,6 +801,11 @@ export const SpmpProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const hash = window.location.hash;
     if (hash.startsWith("#/")) return parseHashToRoute(hash.slice(1), slugs);
     if (hash === "#landing" || hash === "#/") return { shell: "landing" as ShellId };
+    const params = new URLSearchParams(window.location.search || "");
+    const queryStore = (params.get("store") || "").trim().toLowerCase();
+    if (queryStore && slugs.includes(queryStore) && window.location.pathname === "/") {
+      return { shell: "hub" as ShellId, slug: queryStore };
+    }
     if (window.location.pathname === "/") {
       const surface = document.documentElement.dataset.initialSection || document.body.dataset.surface;
       if (
@@ -880,18 +927,52 @@ export const SpmpProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
+  const adminAccentTheme: AccentThemeId = normalizeIdentityTheme(
+    state.platformConfig?.adminAccentTheme,
+    "amber"
+  );
+
+  const isStoreSurfaceShell =
+    activeShell === "hub" ||
+    activeShell === "storefront" ||
+    activeShell === "portal" ||
+    activeShell === "store_login" ||
+    activeShell === "workspace";
+
+  const currentStoreForTheme = useMemo(
+    () => state.stores.find((s) => s.slug === activeStoreSlug) || state.stores[0],
+    [state.stores, activeStoreSlug]
+  );
+
+  const accentTheme: AccentThemeId = useMemo(() => {
+    if (activeShell === "admin") {
+      return adminAccentTheme;
+    }
+    if (isStoreSurfaceShell && currentStoreForTheme) {
+      return normalizeIdentityTheme(
+        currentStoreForTheme.accentTheme,
+        "emerald",
+        currentStoreForTheme.primaryColor
+      );
+    }
+    return platformAccentTheme;
+  }, [activeShell, adminAccentTheme, isStoreSurfaceShell, currentStoreForTheme, platformAccentTheme]);
+
   useEffect(() => {
     try {
       localStorage.setItem(
         STORAGE_PREFS_KEY,
-        JSON.stringify({ lang, theme, accentTheme, glowIntensity })
+        JSON.stringify({ lang, theme, accentTheme: platformAccentTheme, glowIntensity })
       );
     } catch {
       // ignore
     }
     const root = document.documentElement;
+    const scopeAttr =
+      activeShell === "admin" ? "admin" : isStoreSurfaceShell ? "store" : "platform";
     root.setAttribute("lang", lang);
     root.setAttribute("dir", lang === "ar" ? "rtl" : "ltr");
+    root.setAttribute("data-surface-scope", scopeAttr);
     root.setAttribute("data-accent", accentTheme);
     root.setAttribute("data-glow", glowIntensity);
     if (theme === "dark") {
@@ -904,7 +985,16 @@ export const SpmpProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } else {
       root.removeAttribute("data-contrast");
     }
-  }, [lang, theme, accentTheme, glowIntensity, highContrast]);
+  }, [
+    lang,
+    theme,
+    accentTheme,
+    platformAccentTheme,
+    activeShell,
+    isStoreSurfaceShell,
+    glowIntensity,
+    highContrast,
+  ]);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -3382,7 +3472,7 @@ export const SpmpProvider: React.FC<{ children: React.ReactNode }> = ({ children
           actionAr: "تحديث هوية وإعدادات المتجر",
           actionEn: "Updated store branding & configuration",
           target: storeSlug,
-          notes: patch.nameEn || storeSlug,
+          notes: patch.accentTheme ? `${patch.nameEn || storeSlug} · theme=${patch.accentTheme}` : patch.nameEn || storeSlug,
           timestamp: ts,
         },
         ...prev.auditLogs,
@@ -3397,6 +3487,9 @@ export const SpmpProvider: React.FC<{ children: React.ReactNode }> = ({ children
       plan_tier: patch.planTier || updatedStore.planTier, billing_cycle: patch.billingCycle || updatedStore.billingCycle,
       billing_status: patch.billingStatus || updatedStore.billingStatus, marketplace_opt_in: patch.marketplaceOptIn ?? updatedStore.marketplaceOptIn,
       is_active: patch.isActive ?? updatedStore.isActive,
+      accent_theme: patch.accentTheme || updatedStore.accentTheme,
+      primary_color: patch.primaryColor || updatedStore.primaryColor,
+      secondary_color: patch.secondaryColor || updatedStore.secondaryColor,
     }, storeSlug);
     showToast("تم حفظ هوية وإعدادات المتجر", "Store branding & settings saved");
   };
@@ -3426,6 +3519,10 @@ export const SpmpProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const ts = nowFormatted();
     const whCode = `WH-${cleanSlug.slice(0, 3).toUpperCase()}-01`;
+    const chosenTheme = normalizeIdentityTheme(input.accentTheme, "emerald", input.primaryColor);
+    const chosenThemeMeta = getIdentityThemeMeta(chosenTheme);
+    const primaryColor = input.primaryColor || chosenThemeMeta.primaryHex;
+    const secondaryColor = input.secondaryColor || chosenThemeMeta.secondaryHex;
 
     setState((prev) => ({
       ...prev,
@@ -3442,6 +3539,11 @@ export const SpmpProvider: React.FC<{ children: React.ReactNode }> = ({ children
           cityEn: input.cityEn.trim() || "Sana'a",
           phone: input.phone.trim() || "+967 1 000 000",
           whatsapp: input.phone.trim() || "+967 770 000 000",
+          logoUrl: `/api/v1/brand/stores/${cleanSlug}/logo.svg`,
+          faviconUrl: `/api/v1/brand/stores/${cleanSlug}/favicon.svg`,
+          accentTheme: chosenTheme,
+          primaryColor,
+          secondaryColor,
           defaultCurrency: input.defaultCurrency,
           planTier: input.planTier,
           billingCycle: "monthly",
@@ -3480,7 +3582,7 @@ export const SpmpProvider: React.FC<{ children: React.ReactNode }> = ({ children
           actionAr: `تأسيس وتفعيل متجر جديد (${cleanSlug})`,
           actionEn: `Provisioned new store (${cleanSlug})`,
           target: cleanSlug,
-          notes: `Plan: ${input.planTier.toUpperCase()} · Currency: ${input.defaultCurrency}`,
+          notes: `Plan: ${input.planTier.toUpperCase()} · Currency: ${input.defaultCurrency} · Theme: ${chosenTheme}`,
           timestamp: ts,
         },
         ...prev.auditLogs,
@@ -3494,6 +3596,9 @@ export const SpmpProvider: React.FC<{ children: React.ReactNode }> = ({ children
       city: input.cityAr.trim() || "صنعاء", phone: input.phone.trim(), whatsapp: input.phone.trim(),
       plan_tier: input.planTier, default_currency: input.defaultCurrency,
       marketplace_opt_in: input.marketplaceOptIn,
+      accent_theme: chosenTheme,
+      primary_color: primaryColor,
+      secondary_color: secondaryColor,
     }, undefined);
 
     showToast(`تم إنشاء المتجر ${cleanSlug} بنجاح`, `Store ${cleanSlug} provisioned`);
@@ -3711,7 +3816,8 @@ export const SpmpProvider: React.FC<{ children: React.ReactNode }> = ({ children
       cityEn: "Sana'a",
       phone: input.phone.trim() || "+967 770 000 000",
       whatsapp: input.phone.trim() || "+967 770 000 000",
-      logoUrl: "/static/logo.png",
+      logoUrl: `/api/v1/brand/stores/${cleanSlug}/logo.svg`,
+      faviconUrl: `/api/v1/brand/stores/${cleanSlug}/favicon.svg`,
       defaultCurrency: input.currency,
       planTier: input.planTier,
       billingCycle: input.billingCycle === "yearly" ? "yearly" : "monthly",
@@ -5453,19 +5559,93 @@ export const SpmpProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
   };
 
-  const setAccentTheme = (next: AccentThemeId) => setAccentThemeState(next);
+  const setPlatformAccentTheme = (next: AccentThemeId) => {
+    setAccentThemeState(next);
+  };
+
+  const setAdminAccentTheme = (next: AccentThemeId) => {
+    const ts = nowFormatted();
+    setState((prev) => ({
+      ...prev,
+      platformConfig: {
+        ...(prev.platformConfig || DEFAULT_PLATFORM_STUDIO_CONFIG),
+        adminAccentTheme: next,
+        updatedAt: ts,
+      },
+    }));
+  };
+
+  const setStoreAccentTheme = (
+    storeSlug: string,
+    next: AccentThemeId,
+    primaryColorHex?: string,
+    secondaryColorHex?: string
+  ) => {
+    const meta = getIdentityThemeMeta(next);
+    const resolvedPrimary =
+      primaryColorHex && /^#[0-9a-f]{6}$/i.test(primaryColorHex) ? primaryColorHex : meta.primaryHex;
+    const resolvedSecondary =
+      secondaryColorHex && /^#[0-9a-f]{6}$/i.test(secondaryColorHex)
+        ? secondaryColorHex
+        : meta.secondaryHex;
+    const ts = nowFormatted();
+    setState((prev) => ({
+      ...prev,
+      stores: prev.stores.map((s) =>
+        s.slug === storeSlug
+          ? {
+              ...s,
+              accentTheme: next,
+              primaryColor: resolvedPrimary,
+              secondaryColor: resolvedSecondary,
+            }
+          : s
+      ),
+      auditLogs: [
+        {
+          id: `aud-theme-${Date.now()}`,
+          scope: "store",
+          storeSlug,
+          actor: currentActorLabel(),
+          actionAr: `تحديث سمة الهوية اللونية للمتجر (${meta.labelAr})`,
+          actionEn: `Updated store identity color theme (${meta.labelEn})`,
+          target: storeSlug,
+          notes: `${next} · ${resolvedPrimary}`,
+          timestamp: ts,
+        },
+        ...prev.auditLogs,
+      ],
+    }));
+    void persistLiveAction(
+      `/api/v1/tenants/${encodeURIComponent(storeSlug)}/branding`,
+      "PATCH",
+      {
+        accent_theme: next,
+        primary_color: resolvedPrimary,
+        secondary_color: resolvedSecondary,
+      },
+      storeSlug
+    );
+  };
+
+  const setAccentTheme = (next: AccentThemeId) => {
+    if (activeShell === "admin") {
+      setAdminAccentTheme(next);
+      return;
+    }
+    if (isStoreSurfaceShell && currentStoreForTheme) {
+      setStoreAccentTheme(currentStoreForTheme.slug, next);
+      return;
+    }
+    setPlatformAccentTheme(next);
+  };
 
   const cycleAccentTheme = () => {
-    const order: AccentThemeId[] = ["emerald", "cobalt", "amber", "teal"];
+    const order = IDENTITY_THEME_CATALOG.map((t) => t.id);
     const next = order[(order.indexOf(accentTheme) + 1) % order.length];
-    setAccentThemeState(next);
-    const names: Record<AccentThemeId, [string, string]> = {
-      emerald: ["السمة الزمردية التجارية", "Trading Emerald Theme"],
-      cobalt: ["السمة الزرقاء الملكية", "Royal Cobalt Theme"],
-      amber: ["سمة المعدات الثقيلة الذهبية", "Industrial Amber Theme"],
-      teal: ["السمة السيانية التقنية", "Titanium Teal Theme"],
-    };
-    showToast(names[next][0], names[next][1]);
+    setAccentTheme(next);
+    const meta = getIdentityThemeMeta(next);
+    showToast(meta.labelAr, `${meta.labelEn} Theme`);
   };
 
   const setGlowIntensity = (level: GlowIntensityId) => setGlowIntensityState(level);
@@ -6043,6 +6223,11 @@ export const SpmpProvider: React.FC<{ children: React.ReactNode }> = ({ children
         toasts,
         accentTheme,
         setAccentTheme,
+        adminAccentTheme,
+        setAdminAccentTheme,
+        platformAccentTheme,
+        setPlatformAccentTheme,
+        setStoreAccentTheme,
         cycleAccentTheme,
         glowIntensity,
         setGlowIntensity,

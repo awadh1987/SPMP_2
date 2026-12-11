@@ -25,6 +25,7 @@ import {
 } from "../../utils/formatters.ts";
 import { useStoreBranding } from "../../utils/storeBranding.tsx";
 import { buildReceiptWhatsAppUrl } from "../../utils/whatsappShare.ts";
+import { UniversalFormOpsBar } from "../UniversalOperationsKit.tsx";
 import { RbacReadOnlyBanner } from "./RbacLockBadge.tsx";
 
 type TreasurySubTab = "statements" | "settlements" | "journals";
@@ -535,6 +536,18 @@ export const TreasuryAndStatementsView: React.FC<TreasuryProps> = ({
             onSubmit={handleTreasuryTransferSubmit}
             className="p-4 rounded-xl border border-emerald-200 dark:border-emerald-800/50 bg-emerald-50/40 dark:bg-[#0e241d] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end text-xs"
           >
+            <div className="sm:col-span-2 lg:col-span-5">
+              <UniversalFormOpsBar
+                compact
+                enableDraftsAndApprovals
+                scope="store"
+                storeSlug={activeStore.slug}
+                module="treasury_gl"
+                formKey={`treasury_transfer_${activeStore.slug}`}
+                titleAr="سند تحويل داخلي بين الخزائن والمحافظ وترحيل قيد يومية (GL)"
+                titleEn="Internal Treasury Transfer Voucher & Double-Entry GL Posting"
+              />
+            </div>
             <div>
               <label className="block font-semibold mb-1">
                 {tr(lang, "من حساب الخزينة / المحفظة", "From Account")}
@@ -819,8 +832,8 @@ export const TreasuryAndStatementsView: React.FC<TreasuryProps> = ({
 
           {/* REPORT B: INCOME STATEMENT (P&L) */}
           {reportKind === "income_statement" && (
-            <div className="border border-slate-200 dark:border-[#1c382f] rounded-xl overflow-hidden text-xs">
-              <table className="w-full">
+            <div className="border border-slate-200 dark:border-[#1c382f] rounded-xl overflow-x-auto text-xs">
+              <table className="w-full min-w-[420px]">
                 <thead className="bg-slate-50 dark:bg-[#0e221c] border-b border-slate-200 dark:border-[#1c382f]">
                   <tr>
                     <th className="py-3 px-4 text-start font-semibold">
@@ -896,7 +909,7 @@ export const TreasuryAndStatementsView: React.FC<TreasuryProps> = ({
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 text-xs">
               {/* Assets Side */}
               <div className="border border-slate-200 dark:border-[#1c382f] rounded-xl overflow-hidden flex flex-col justify-between">
-                <div>
+                <div className="overflow-x-auto">
                   <div className="px-4 py-3 bg-slate-50 dark:bg-[#0e221c] border-b border-slate-200 dark:border-[#1c382f] font-bold">
                     {tr(lang, "الأصول المتداولة والمخزون (Assets)", "Assets")}
                   </div>
@@ -926,7 +939,7 @@ export const TreasuryAndStatementsView: React.FC<TreasuryProps> = ({
 
               {/* Liabilities & Equity Side */}
               <div className="border border-slate-200 dark:border-[#1c382f] rounded-xl overflow-hidden flex flex-col justify-between">
-                <div>
+                <div className="overflow-x-auto">
                   <div className="px-4 py-3 bg-slate-50 dark:bg-[#0e221c] border-b border-slate-200 dark:border-[#1c382f] font-bold">
                     {tr(lang, "الالتزامات وحقوق الملكية (Liabilities & Equity)", "Liabilities & Store Equity")}
                   </div>
@@ -1246,7 +1259,8 @@ export const TreasuryAndStatementsView: React.FC<TreasuryProps> = ({
                     </span>
                   </div>
 
-                  <table className="w-full">
+                  <div className="overflow-x-auto">
+                  <table className="w-full min-w-[440px]">
                     <thead>
                       <tr className="border-b border-slate-200 dark:border-[#1c382f] text-slate-500">
                         <th className="py-2 px-4 text-start font-semibold">
@@ -1299,6 +1313,7 @@ export const TreasuryAndStatementsView: React.FC<TreasuryProps> = ({
                       </tr>
                     </tfoot>
                   </table>
+                  </div>
                 </div>
               );
             })}

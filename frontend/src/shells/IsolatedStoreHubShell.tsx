@@ -7,7 +7,7 @@ import {
   FileSpreadsheet,
   Globe,
   KeyRound,
-  Lock,
+  Menu,
   MessageCircle,
   Moon,
   Package,
@@ -21,18 +21,20 @@ import {
   UserCheck,
   UserPlus,
   Users,
+  X,
 } from "lucide-react";
 import { StoreLogo } from "../components/BrandImages.tsx";
 import { SpmpGoogleMapsHub } from "../components/SpmpGoogleMapsHub.tsx";
 import { HeaderStandaloneAndThemeControls } from "../components/UniversalOperationsKit.tsx";
 import { useSpmp } from "../context/SpmpContext.tsx";
-import { formatMoney, labelVertical, tr } from "../utils/formatters.ts";
+import { formatMoney, tr } from "../utils/formatters.ts";
 import {
   QrMatrixSvg,
   verifyDocumentInState,
   type QrVerifiedDocumentResult,
 } from "../utils/qrVerify.tsx";
-import { buildWhatsAppHref } from "../utils/whatsappShare.ts";
+import { resolveStoreLogo, StoreBrandBanner, useStoreBranding } from "../utils/storeBranding.tsx";
+import { buildStorePublicOrigin, buildWhatsAppHref } from "../utils/whatsappShare.ts";
 
 export const IsolatedStoreHubShell: React.FC = () => {
   const {
@@ -51,6 +53,8 @@ export const IsolatedStoreHubShell: React.FC = () => {
   const [qrBusy, setQrBusy] = useState(false);
   const [qrResult, setQrResult] = useState<QrVerifiedDocumentResult | null>(null);
   const [qrNotFound, setQrNotFound] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const storeBranding = useStoreBranding(activeStore.slug);
 
   const storeParts = useMemo(
     () => state.parts.filter((p) => p.storeSlug === activeStore.slug),
@@ -215,14 +219,19 @@ export const IsolatedStoreHubShell: React.FC = () => {
     setQrBusy(false);
   };
 
-  const storeTitle = tr(lang, activeStore.nameAr, activeStore.nameEn);
-  const storeSubdomainUrl = `https://${activeStore.slug}.spareparts-ye.online`;
+  const storeTitle = tr(
+    lang,
+    storeBranding.brandNameAr || activeStore.nameAr,
+    storeBranding.brandNameEn || activeStore.nameEn
+  );
+  const storeLogoUrl = resolveStoreLogo(activeStore, storeBranding);
+  const storePublicHubLink = buildStorePublicOrigin(activeStore.slug, "hub");
   const whatsappUrl = buildWhatsAppHref(
-    activeStore.whatsapp || activeStore.phone,
+    storeBranding.whatsapp || activeStore.whatsapp || storeBranding.phone || activeStore.phone,
     tr(
       lang,
-      `مرحباً ${activeStore.nameAr}، أتواصل معكم عبر بوابتكم الرسمية ${storeSubdomainUrl} بخصوص أسعار وتوريد قطع الغيار.`,
-      `Hello ${activeStore.nameEn}, reaching out via your store hub ${storeSubdomainUrl} regarding spare parts supply.`
+      `مرحباً ${storeBranding.brandNameAr || activeStore.nameAr}، أتواصل معكم عبر بوابتكم الرسمية:\n${storePublicHubLink}`,
+      `Hello ${storeBranding.brandNameEn || activeStore.nameEn}, reaching out via your official store hub:\n${storePublicHubLink}`
     )
   );
 
@@ -230,23 +239,23 @@ export const IsolatedStoreHubShell: React.FC = () => {
     <div className="min-h-screen bg-slate-50 dark:bg-[#060f0c] text-slate-900 dark:text-slate-100">
       {/* Single Clean Isolated Store Header */}
       <header className="border-b border-slate-200 dark:border-[#183129] bg-white dark:bg-[#091713]">
-        <div className="max-w-[1240px] mx-auto flex flex-wrap items-center justify-between gap-4 px-6 py-3.5">
+        <div className="max-w-[1240px] mx-auto flex items-center justify-between gap-3 px-4 sm:px-6 py-3">
           {/* Store Brand Identity */}
           <button
             type="button"
             onClick={() => navigateTo("hub", activeStore.slug)}
-            className="flex items-center gap-3 min-w-0 text-start"
+            className="flex items-center gap-2.5 sm:gap-3 min-w-0 text-start"
           >
             <StoreLogo
               name={storeTitle}
-              imageUrl={activeStore.logoDataUrl || activeStore.logoUrl}
-              className="w-10 h-10 shrink-0"
+              imageUrl={storeLogoUrl}
+              className="w-9 h-9 sm:w-10 sm:h-10 shrink-0"
             />
             <span className="min-w-0">
-              <span className="block text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-emerald-50 truncate">
+              <span className="block text-sm sm:text-lg font-bold tracking-tight text-slate-900 dark:text-emerald-50 truncate">
                 {storeTitle}
               </span>
-              <span className="block text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              <span className="hidden sm:block text-[11px] text-slate-500 dark:text-slate-400 truncate">
                 {tr(
                   lang,
                   "منظومة مالية ومحاسبية ومستودعية مؤسسية",
@@ -256,8 +265,8 @@ export const IsolatedStoreHubShell: React.FC = () => {
             </span>
           </button>
 
-          {/* Store-Scoped Utility, Store Marketplace, Client Portal & ERP Sign-In Controls */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0 text-xs">
+          {/* Desktop Store-Scoped Utility, Store Marketplace, Client Portal & ERP Sign-In Controls */}
+          <div className="hidden md:flex flex-wrap items-center gap-2 shrink-0 text-xs">
             <HeaderStandaloneAndThemeControls />
             <button
               type="button"
@@ -267,12 +276,12 @@ export const IsolatedStoreHubShell: React.FC = () => {
               {theme === "dark" ? (
                 <>
                   <Sun className="w-3.5 h-3.5 text-amber-400" />
-                  <span className="hidden sm:inline">{tr(lang, "زمردي فاتح", "Light")}</span>
+                  <span>{tr(lang, "فاتح", "Light")}</span>
                 </>
               ) : (
                 <>
                   <Moon className="w-3.5 h-3.5 text-slate-600" />
-                  <span className="hidden sm:inline">{tr(lang, "داكن صخري", "Dark")}</span>
+                  <span>{tr(lang, "داكن", "Dark")}</span>
                 </>
               )}
             </button>
@@ -309,14 +318,85 @@ export const IsolatedStoreHubShell: React.FC = () => {
               onClick={() => navigateTo("store_login", activeStore.slug)}
               className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition-colors whitespace-nowrap shrink-0"
             >
-              <Lock className="w-3.5 h-3.5" />
+              <KeyRound className="w-3.5 h-3.5" />
               <span>{tr(lang, "دخول", "Sign In")}</span>
             </button>
           </div>
+
+          {/* Mobile Compact Action Bar (`< md`) */}
+          <div className="flex md:hidden items-center gap-1.5 shrink-0 text-xs">
+            <button
+              type="button"
+              onClick={() => navigateTo("store_login", activeStore.slug)}
+              className="min-h-[40px] px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold whitespace-nowrap"
+            >
+              {tr(lang, "دخول", "Sign In")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-label={tr(lang, "القائمة", "Menu")}
+              className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg border border-slate-300 dark:border-[#1f3d33] bg-slate-50 dark:bg-[#0c1d17]"
+            >
+              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </button>
+          </div>
         </div>
+
+        {/* Mobile Expandable Menu Sheet */}
+        {mobileMenuOpen && (
+          <div className="md:hidden border-t border-slate-200 dark:border-[#183129] bg-white dark:bg-[#091713] px-4 py-3 space-y-2.5 text-xs">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  navigateTo("storefront", activeStore.slug);
+                }}
+                className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 dark:border-[#1f3d33] bg-slate-50 dark:bg-[#0c1d17] font-semibold inline-flex items-center justify-center gap-1.5"
+              >
+                <Store className="w-4 h-4 text-emerald-600" />
+                <span>{tr(lang, "سوق المتجر", "Storefront")}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  navigateTo("portal", activeStore.slug);
+                }}
+                className="min-h-[44px] px-3 py-2 rounded-xl border border-emerald-600/45 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 font-bold inline-flex items-center justify-center gap-1.5"
+              >
+                <UserCheck className="w-4 h-4" />
+                <span>{tr(lang, "بوابة العملاء", "Client Portal")}</span>
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <HeaderStandaloneAndThemeControls />
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+                  className="min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-300 dark:border-[#1f3d33] inline-flex items-center gap-1.5 font-semibold"
+                >
+                  {theme === "dark" ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5" />}
+                  <span>{theme === "dark" ? tr(lang, "فاتح", "Light") : tr(lang, "داكن", "Dark")}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLang(lang === "ar" ? "en" : "ar")}
+                  className="min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-300 dark:border-[#1f3d33] inline-flex items-center gap-1.5 font-semibold"
+                >
+                  <Globe className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>{lang === "ar" ? "English" : "العربية"}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </header>
 
-      <main className="max-w-[1240px] mx-auto px-6 py-10 space-y-10">
+      <main className="max-w-[1240px] mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-8 sm:space-y-10">
+        <StoreBrandBanner branding={storeBranding} lang={lang} />
         {/* Section 1: Hero Split + Store-Scoped Public QR Voucher & Invoice Verifier */}
         <section
           id="store-qr-verify"

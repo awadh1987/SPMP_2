@@ -11,6 +11,7 @@ import { StoreClientPortalShell } from "./shells/StoreClientPortalShell.tsx";
 import { StoreErpLoginShell } from "./shells/StoreErpLoginShell.tsx";
 import { StoreWorkspaceShell } from "./shells/StoreWorkspaceShell.tsx";
 import { tr } from "./utils/formatters.ts";
+import { DynamicBrowserBrandingSync } from "./utils/storeBranding.tsx";
 
 const SpmpShellRouter: React.FC = () => {
   const {
@@ -56,7 +57,8 @@ const SpmpShellRouter: React.FC = () => {
   }, []);
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen flex flex-col overflow-x-clip">
+      <DynamicBrowserBrandingSync />
       {gmpQuotaExceeded && (
         <div className="no-print bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
           <span>
@@ -95,10 +97,10 @@ const SpmpShellRouter: React.FC = () => {
         <button
           type="button"
           onClick={() => setOfflineArchModalOpen(true)}
-          className="no-print fixed bottom-5 start-5 z-40 inline-flex items-center gap-2 rounded-xl bg-amber-600 hover:bg-amber-700 px-3.5 py-2 text-xs font-bold text-white shadow-lg"
+          className="no-print fixed bottom-4 start-3 sm:start-5 z-40 max-w-[calc(100vw-1.5rem)] inline-flex items-center gap-2 rounded-xl bg-amber-600 hover:bg-amber-700 px-3.5 py-2 text-xs font-bold text-white shadow-lg"
         >
           <CloudOff className="w-4 h-4 shrink-0" />
-          <span>
+          <span className="truncate">
             {tr(
               lang,
               `وضع العمل بدون إنترنت (IndexedDB نشط · ${localDbTelemetry.queuedCount} بالانتظار)`,
@@ -112,7 +114,7 @@ const SpmpShellRouter: React.FC = () => {
       {toasts.length > 0 && (
         <div
           aria-live="polite"
-          className="no-print fixed bottom-5 end-5 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"
+          className="no-print fixed bottom-4 end-3 sm:end-5 z-50 flex flex-col gap-2 max-w-[calc(100vw-1.5rem)] sm:max-w-sm pointer-events-none"
         >
           {toasts.map((toast) => (
             <div
@@ -120,7 +122,7 @@ const SpmpShellRouter: React.FC = () => {
               className="pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl bg-slate-900 dark:bg-emerald-600 text-white text-xs font-semibold shadow-lg border border-slate-800 dark:border-emerald-500"
             >
               <CheckCircle2 className="w-4 h-4 text-emerald-400 dark:text-white shrink-0" />
-              <span>{toast.text}</span>
+              <span className="break-words">{toast.text}</span>
             </div>
           ))}
         </div>

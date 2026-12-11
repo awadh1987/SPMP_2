@@ -42,6 +42,7 @@ import {
   normalizePartCode,
   tr,
 } from "../../utils/formatters.ts";
+import { UniversalFormOpsBar } from "../UniversalOperationsKit.tsx";
 import { RbacReadOnlyBanner } from "./RbacLockBadge.tsx";
 
 type WarehousePanelTab = "inventory_grid" | "bulk_import" | "transfers_count" | "branches_ledger";
@@ -2416,6 +2417,27 @@ export const WarehouseInventoryControlView: React.FC<WarehouseInventoryControlVi
             onSubmit={handleStockSimSubmit}
             className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs"
           >
+            <div className="sm:col-span-2 lg:col-span-4">
+              <UniversalFormOpsBar
+                compact
+                enableDraftsAndApprovals
+                scope="store"
+                storeSlug={activeStore.slug}
+                module="warehouse"
+                formKey={`stock_${simMode}_${activeStore.slug}`}
+                titleAr={
+                  simMode === "transfer"
+                    ? "سند تحويل مخزني بين المستودعات وترحيل دفتر حركة المخزون"
+                    : "سند تسوية جردية وتعديل قيمة المخزون الدفترية"
+                }
+                titleEn={
+                  simMode === "transfer"
+                    ? "Inter-Warehouse Stock Transfer & Stock Ledger Posting"
+                    : "Stock Valuation Adjustment & Inventory Ledger Posting"
+                }
+                approvalActionType="stock_adjustment"
+              />
+            </div>
             <div>
               <label className="block font-semibold mb-1">
                 {simMode === "transfer"
@@ -2801,6 +2823,17 @@ export const WarehouseInventoryControlView: React.FC<WarehouseInventoryControlVi
             </div>
 
             <form onSubmit={handleCommitCycleCount} className="space-y-3">
+              <UniversalFormOpsBar
+                compact
+                enableDraftsAndApprovals
+                scope="store"
+                storeSlug={activeStore.slug}
+                module="warehouse"
+                formKey={`cycle_count_${activeStore.slug}`}
+                titleAr="ترحيل محضر الجرد الفعلي وتسوية الفروقات المخزنية"
+                titleEn="Physical Cycle-Count Variance Commit & Stock Ledger Posting"
+                approvalActionType="stock_adjustment"
+              />
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold mb-1">

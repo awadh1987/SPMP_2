@@ -35,10 +35,37 @@ export function sanitizeWhatsAppPhone(raw?: string | null): string {
   return /^[1-9]\d{7,14}$/.test(digits) ? digits : "";
 }
 
-export function buildStorePublicOrigin(slug: string): string {
+/**
+ * Builds a crawlable platform URL whose server-side HTML includes the platform's
+ * branded OpenGraph PNG logo/favicon for WhatsApp link previews.
+ */
+export function buildPlatformPublicOrigin(subPath = "/"): string {
+  const normalizedPath = subPath.startsWith("/") ? subPath : `/${subPath}`;
+  if (typeof window !== "undefined" && window.location.origin) {
+    return `${window.location.origin}${normalizedPath}`;
+  }
+  return `https://spareparts-ye.online${normalizedPath}`;
+}
+
+/**
+ * Builds a crawlable per-store URL (`/store/<slug>`, `/portal/<slug>`, or `/hub/<slug>`)
+ * so WhatsApp's link preview crawler fetches server-rendered OpenGraph metadata
+ * containing that exact store's branded logo/favicon.
+ */
+export function buildStorePublicOrigin(
+  slug: string,
+  surface: "store" | "portal" | "hub" = "store"
+): string {
   const cleaned = slug.trim().toLowerCase();
-  const safeSlug = SLUG_SAFE_RE.test(cleaned) ? cleaned : "www";
-  return `https://${safeSlug}.spareparts-ye.online`;
+  const safeSlug = SLUG_SAFE_RE.test(cleaned) ? cleaned : "sanaa-auto-parts";
+  if (typeof window !== "undefined" && window.location.origin) {
+    const host = window.location.hostname.toLowerCase();
+    if (host === "spareparts-ye.online" || host.endsWith(".spareparts-ye.online")) {
+      return `https://${safeSlug}.spareparts-ye.online/${surface}/${safeSlug}`;
+    }
+    return `${window.location.origin}/${surface}/${safeSlug}`;
+  }
+  return `https://${safeSlug}.spareparts-ye.online/${surface}/${safeSlug}`;
 }
 
 export function buildWhatsAppHref(targetPhone: string | null | undefined, message: string): string {
@@ -47,6 +74,24 @@ export function buildWhatsAppHref(targetPhone: string | null | undefined, messag
   return cleanPhone
     ? `https://wa.me/${cleanPhone}?text=${encoded}`
     : `https://wa.me/?text=${encoded}`;
+}
+
+export function buildPlatformWhatsAppUrl(params: {
+  lang: Language;
+  brandAr?: string;
+  brandEn?: string;
+  targetPhone?: string | null;
+}): string {
+  const link = buildPlatformPublicOrigin("/");
+  const title =
+    params.lang === "ar"
+      ? params.brandAr || "منصة قطع الغيار والمستودعات الموحدة (SPMP)"
+      : params.brandEn || "SPMP Unified Spare Parts Platform";
+  const text =
+    params.lang === "ar"
+      ? `${title}\nتصفح المتاجر المعتمدة، مطابقة أرقام OEM، وتأسيس متجرك المعزول:\n${link}`
+      : `${title}\nBrowse verified spare-parts stores, OEM fitment search, and instant store ERP:\n${link}`;
+  return buildWhatsAppHref(params.targetPhone, text);
 }
 
 export function buildPartWhatsAppUrl(params: {
@@ -58,11 +103,9 @@ export function buildPartWhatsAppUrl(params: {
   quantity?: number;
 }): string {
   const { lang, store, storeSlug, targetPhone, part, quantity = 1 } = params;
-  const storeLabel = store
-    ? tr(lang, store.nameAr, store.nameEn)
-    : storeSlug;
+  const storeLabel = store ? tr(lang, store.nameAr, store.nameEn) : storeSlug;
   const partTitle = tr(lang, part.nameAr, part.nameEn);
-  const link = buildStorePublicOrigin(storeSlug);
+  const link = buildStorePublicOrigin(storeSlug, "store");
   const phone = targetPhone ?? store?.whatsapp ?? store?.phone;
 
   const lines =
@@ -72,14 +115,14 @@ export function buildPartWhatsAppUrl(params: {
           `• القطعة: ${partTitle} (${part.brand})`,
           `• SKU: ${part.sku} | OEM: ${part.oemNumber}`,
           `• الكمية: ${quantity} | السعر: ${formatMoney(part.unitPrice, part.currency)} (${part.currency})`,
-          `• رابط المتجر: ${link}`,
+          `• رابط المتجر الرسمي: ${link}`,
         ]
       : [
           `Hello ${storeLabel}, I would like to order / inquire about this spare part:`,
           `• Part: ${partTitle} (${part.brand})`,
           `• SKU: ${part.sku} | OEM: ${part.oemNumber}`,
           `• Qty: ${quantity} | Unit Price: ${formatMoney(part.unitPrice, part.currency)} (${part.currency})`,
-          `• Storefront: ${link}`,
+          `• Official Store Link: ${link}`,
         ];
 
   return buildWhatsAppHref(phone, lines.join("\n"));
@@ -93,7 +136,7 @@ export function buildQuoteWhatsAppUrl(params: {
 }): string {
   const { lang, store, targetPhone, rfq } = params;
   const storeLabel = tr(lang, store.nameAr, store.nameEn);
-  const link = buildStorePublicOrigin(store.slug);
+  const link = buildStorePublicOrigin(store.slug, "portal");
   const quoteLine =
     rfq.quotedPrice !== undefined && rfq.quotedCurrency
       ? lang === "ar"
@@ -113,7 +156,7 @@ export function buildQuoteWhatsAppUrl(params: {
           rfq.generatorKva ? `• قدرة المولد: ${rfq.generatorKva}` : "",
           quoteLine,
           rfq.sellerNote ? `• ملاحظة المتجر: ${rfq.sellerNote}` : "",
-          `• رابط المتجر: ${link}`,
+          `• بوابة عملاء المتجر: ${link}`,
         ]
       : [
           `Price Quote / RFQ — ${storeLabel}`,
@@ -123,7 +166,7 @@ export function buildQuoteWhatsAppUrl(params: {
           rfq.generatorKva ? `• Genset Rating: ${rfq.generatorKva}` : "",
           quoteLine,
           rfq.sellerNote ? `• Store Note: ${rfq.sellerNote}` : "",
-          `• Storefront: ${link}`,
+          `• Store Client Portal: ${link}`,
         ];
 
   return buildWhatsAppHref(targetPhone, lines.filter(Boolean).join("\n"));
@@ -137,7 +180,7 @@ export function buildOrderWhatsAppUrl(params: {
 }): string {
   const { lang, store, targetPhone, order } = params;
   const storeLabel = tr(lang, store.nameAr, store.nameEn);
-  const link = buildStorePublicOrigin(store.slug);
+  const link = buildStorePublicOrigin(store.slug, "store");
   const itemsSummary = order.items
     .map((item) => {
       const qty = item.deliveredQuantity ?? item.pickedQuantity ?? item.quantity;
@@ -175,7 +218,7 @@ export function buildReceiptWhatsAppUrl(params: {
 }): string {
   const { lang, store, targetPhone, proof } = params;
   const storeLabel = tr(lang, store.nameAr, store.nameEn);
-  const link = buildStorePublicOrigin(store.slug);
+  const link = buildStorePublicOrigin(store.slug, "portal");
   const statusLabel =
     proof.status === "approved"
       ? tr(lang, "معتمد ومرحّل", "Approved & Posted")
@@ -191,7 +234,7 @@ export function buildReceiptWhatsAppUrl(params: {
           `• قناة السداد: ${labelPaymentMethod("ar", proof.method)} | مرجع الحوالة: ${proof.transferReference}`,
           `• المبلغ: ${formatMoney(proof.amount, proof.currency)} (${proof.currency})`,
           `• الحالة: ${statusLabel}`,
-          `• رابط المتجر: ${link}`,
+          `• بوابة المتجر: ${link}`,
         ]
       : [
           `Payment Receipt — ${storeLabel}`,
@@ -199,7 +242,7 @@ export function buildReceiptWhatsAppUrl(params: {
           `• Method: ${labelPaymentMethod("en", proof.method)} | Transfer Ref: ${proof.transferReference}`,
           `• Amount: ${formatMoney(proof.amount, proof.currency)} (${proof.currency})`,
           `• Status: ${statusLabel}`,
-          `• Storefront: ${link}`,
+          `• Store Portal: ${link}`,
         ];
 
   return buildWhatsAppHref(targetPhone, lines.join("\n"));

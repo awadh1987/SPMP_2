@@ -14,6 +14,7 @@ import type {
   WarehouseStockBucket,
 } from "../types/spmp.ts";
 import { getAuthToken } from "../utils/authSession.ts";
+import { normalizeIdentityTheme } from "../utils/identityThemes.ts";
 import { createInitialSpmpState, type SpmpSeedState } from "../data/mockSpmpData.ts";
 
 type Row = Record<string, unknown>;
@@ -55,11 +56,18 @@ function asStore(row: Row): StoreRecord {
   const slug = str(row.tenant_slug, "sanaa-auto-parts");
   const nameAr = str(row.brand_name_ar, str(row.tenant_name, slug));
   const nameEn = str(row.brand_name_en, slug);
+  const primaryColor = str(row.primary_color) || undefined;
+  const secondaryColor = str(row.secondary_color) || undefined;
+  const rawTheme = str(row.accent_theme);
   return {
     id: slug === "sanaa-auto-parts" ? "01ca59bd-772a-460e-8762-3772dcfee1f1" : slug, slug, nameAr, nameEn,
     taglineAr: str(row.tagline_ar), taglineEn: str(row.tagline_en),
     cityAr: str(row.city), cityEn: str(row.city), phone: str(row.phone), whatsapp: str(row.whatsapp),
-    logoUrl: str(row.logo_url) || undefined,
+    logoUrl: str(row.logo_url) || `/api/v1/brand/stores/${slug}/logo.svg`,
+    faviconUrl: str(row.favicon_url) || `/api/v1/brand/stores/${slug}/favicon.svg`,
+    primaryColor,
+    secondaryColor,
+    accentTheme: rawTheme || primaryColor ? normalizeIdentityTheme(rawTheme, "emerald", primaryColor) : undefined,
     defaultCurrency: (str(row.default_currency, "YER") as StoreRecord["defaultCurrency"]),
     planTier: (str(row.plan_tier, "pro") as StoreRecord["planTier"]),
     billingCycle: (str(row.billing_cycle, "monthly") as StoreRecord["billingCycle"]),

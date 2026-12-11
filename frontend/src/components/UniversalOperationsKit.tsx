@@ -45,6 +45,8 @@ import {
   type UniversalExportPayload,
 } from "../utils/universalExport.ts";
 import { usePWAInstall } from "../utils/usePWAInstall.ts";
+import { IDENTITY_THEME_CATALOG, getIdentityThemeMeta } from "../utils/identityThemes.ts";
+import { refreshStoreBranding } from "../utils/storeBranding.tsx";
 
 /* ============================================================================
    1. UNIVERSAL BRANDED PDF / PRINT DOCUMENT SHEET MODAL
@@ -217,7 +219,7 @@ export const UniversalPdfPrintOverlay: React.FC<{
         </div>
 
         {/* Operational Approval Signatures Footer */}
-        <div className="pt-4 border-t border-slate-200 grid grid-cols-3 gap-4 text-[11px] text-slate-600">
+        <div className="pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-4 text-[11px] text-slate-600">
           <div className="border border-dashed border-slate-300 rounded-lg p-3 space-y-4">
             <span className="font-bold text-slate-800">
               {tr(payload.lang, "إعداد / مدخل العملية (Maker)", "Prepared By (Maker)")}
@@ -495,8 +497,8 @@ export const UniversalFormOpsBar: React.FC<UniversalFormOpsBarProps> = ({
             {enableDraftsAndApprovals
               ? tr(
                   lang,
-                  "نموذج عمل داخلي — مسودات واعتمادات وتصدير PDF / Excel",
-                  "Internal Work Form — Drafts, Approvals & PDF / Excel Export"
+                  "معالجة وترحيل محاسبي / تشغيلي — مسودات واعتمادات وتصدير PDF / Excel",
+                  "Ledger Posting & Operational Processing — Drafts, Approvals & Export"
                 )
               : tr(
                   lang,
@@ -761,9 +763,7 @@ export const UnifiedApprovalsAndDraftsCenter: React.FC<{
   const [notesById, setNotesById] = useState<Record<string, string>>({});
 
   // New Ad-Hoc Draft / Operational Approval Request Form
-  const [reqModule, setReqModule] = useState<OperationalModuleId>(
-    scope === "platform" ? "platform_stores" : "warehouse"
-  );
+  const [reqModule, setReqModule] = useState<OperationalModuleId>("treasury_gl");
   const [reqTitleAr, setReqTitleAr] = useState("");
   const [reqTitleEn, setReqTitleEn] = useState("");
   const [reqImpact, setReqImpact] = useState("");
@@ -1341,20 +1341,11 @@ export const UnifiedApprovalsAndDraftsCenter: React.FC<{
                 onChange={(e) => setReqModule(e.target.value as OperationalModuleId)}
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#08130f]"
               >
-                <option value="catalog">{tr(lang, "الكتالوج والأصناف", "Catalog & SKUs")}</option>
-                <option value="warehouse">{tr(lang, "المستودعات والجرد", "Warehouses & Stock")}</option>
-                <option value="procurement">{tr(lang, "المشتريات والموردون", "Procurement & POs")}</option>
-                <option value="sales_rfqs">{tr(lang, "المبيعات وعروض الأسعار", "Sales & Quotes")}</option>
-                <option value="dispatch">{tr(lang, "رحلات التوصيل وPOD", "Dispatch & POD")}</option>
-                <option value="treasury_gl">{tr(lang, "الخزينة وقيود اليومية", "Treasury & GL")}</option>
-                <option value="clients">{tr(lang, "العملاء والسقوف الائتمانية", "Clients & Credit")}</option>
-                {scope === "platform" && (
-                  <>
-                    <option value="platform_stores">{tr(lang, "إدارة المتاجر", "Platform Stores")}</option>
-                    <option value="platform_plans">{tr(lang, "باقات SaaS", "SaaS Plans")}</option>
-                    <option value="landing_studio">{tr(lang, "استوديو الواجهة", "Landing Studio")}</option>
-                  </>
-                )}
+                <option value="treasury_gl">{tr(lang, "الخزينة والترحيل لدفتر الأستاذ (GL)", "Treasury & GL Posting")}</option>
+                <option value="procurement">{tr(lang, "المشتريات واستلام GRN وفواتير الموردين", "Procurement, GRN & Vendor AP")}</option>
+                <option value="warehouse">{tr(lang, "التسويات الجردية والتحويلات المخزنية", "Stock Adjustments & Transfers")}</option>
+                <option value="dispatch">{tr(lang, "التحضير ورحلات التوصيل وإثبات POD", "Pick/Pack, Dispatch & POD")}</option>
+                <option value="clients">{tr(lang, "سقوف الائتمان والذمم المدينة (COA-6)", "Client Credit & AR Ledger")}</option>
               </select>
             </div>
             <div>
@@ -1888,6 +1879,8 @@ export const HeaderStandaloneAndThemeControls: React.FC<{
 }> = ({ showInstall = true }) => {
   const {
     lang,
+    activeShell,
+    activeStore,
     accentTheme,
     setAccentTheme,
     glowIntensity,
@@ -1898,12 +1891,14 @@ export const HeaderStandaloneAndThemeControls: React.FC<{
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [themePopoverOpen, setThemePopoverOpen] = useState(false);
 
-  const accents: Array<{ id: AccentThemeId; labelAr: string; labelEn: string; swatch: string }> = [
-    { id: "emerald", labelAr: "زمردي تجاري", labelEn: "Trading Emerald", swatch: "bg-emerald-500" },
-    { id: "cobalt", labelAr: "كوبالت ملكي", labelEn: "Royal Cobalt", swatch: "bg-blue-500" },
-    { id: "amber", labelAr: "ذهبي صناعي", labelEn: "Industrial Amber", swatch: "bg-amber-500" },
-    { id: "teal", labelAr: "تيتانيوم سياني", labelEn: "Titanium Teal", swatch: "bg-cyan-500" },
-  ];
+  const isStoreSurface =
+    activeShell === "hub" ||
+    activeShell === "storefront" ||
+    activeShell === "portal" ||
+    activeShell === "store_login" ||
+    activeShell === "workspace";
+
+  const activeThemeMeta = getIdentityThemeMeta(accentTheme);
 
   const glows: Array<{ id: GlowIntensityId; labelAr: string; labelEn: string }> = [
     { id: "subtle", labelAr: "إضاءة هادئة", labelEn: "Subtle Line" },
@@ -1911,6 +1906,24 @@ export const HeaderStandaloneAndThemeControls: React.FC<{
     { id: "dynamic", labelAr: "إضاءة ديناميكية", labelEn: "Dynamic Cycle" },
     { id: "off", labelAr: "إيقاف التوهج", labelEn: "Glow Off" },
   ];
+
+  const handleSelectIdentityTheme = (nextId: AccentThemeId) => {
+    setAccentTheme(nextId);
+    if (isStoreSurface && activeStore?.slug) {
+      refreshStoreBranding(activeStore.slug);
+    }
+  };
+
+  const scopeTitle =
+    activeShell === "admin"
+      ? tr(lang, "هوية لوحة الإدارة العليا", "Super Admin Identity Theme")
+      : isStoreSurface
+        ? tr(
+            lang,
+            `هوية المتجر: ${activeStore.nameAr}`,
+            `Store Identity: ${activeStore.nameEn}`
+          )
+        : tr(lang, "هوية الواجهة العامة للمنصة", "Public Platform Theme");
 
   return (
     <div className="relative inline-flex flex-wrap items-center gap-1.5 text-xs">
@@ -1922,7 +1935,7 @@ export const HeaderStandaloneAndThemeControls: React.FC<{
             if (isInstallable) void install();
             else setOfflineArchModalOpen(true);
           }}
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-600/50 bg-emerald-500/10 hover:bg-emerald-600 text-emerald-800 dark:text-emerald-300 hover:text-white font-semibold whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border spmp-identity-border spmp-identity-soft spmp-identity-text font-semibold whitespace-nowrap shrink-0"
         >
           <Download className="w-3.5 h-3.5" />
           <span>{tr(lang, "تثبيت التطبيق", "Install App")}</span>
@@ -1945,7 +1958,7 @@ export const HeaderStandaloneAndThemeControls: React.FC<{
         }`}
       >
         {localDbTelemetry.effectiveOnline ? (
-          <Database className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+          <Database className="w-3.5 h-3.5 spmp-identity-text" />
         ) : (
           <CloudOff className="w-3.5 h-3.5 text-amber-500" />
         )}
@@ -1961,48 +1974,68 @@ export const HeaderStandaloneAndThemeControls: React.FC<{
         )}
       </button>
 
-      {/* Multi-Accent & Lighten-Line Cycle Theme Picker */}
+      {/* Multi-Color Identity & Lighten-Line Cycle Theme Picker */}
       <button
         type="button"
         onClick={() => setThemePopoverOpen((v) => !v)}
-        title={tr(lang, "سمات الألوان وإضاءة الحواف المتحركة", "Accent Themes & Lighten-Line Cycle")}
-        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#0e221c] text-slate-700 dark:text-slate-200 font-semibold whitespace-nowrap shrink-0"
+        title={tr(lang, "سمات الهوية اللونية وإضاءة الحواف المتحركة", "Identity Color Themes & Lighten-Line Cycle")}
+        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#0e221c] text-slate-700 dark:text-slate-200 font-semibold whitespace-nowrap shrink-0"
       >
-        <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+        <span
+          className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/10 dark:ring-white/25"
+          style={{ backgroundColor: activeThemeMeta.accentHex }}
+        />
+        <Palette className="w-3.5 h-3.5 spmp-identity-text" />
         <span className="hidden xl:inline">{tr(lang, "السمات", "Themes")}</span>
       </button>
 
       {themePopoverOpen && (
-        <div className="absolute top-full mt-2 end-0 z-50 w-64 rounded-2xl border border-slate-200 dark:border-[#1c382f] bg-white dark:bg-[#0b1b16] p-3.5 shadow-xl space-y-3 text-xs">
-          <div className="flex items-center justify-between">
-            <span className="font-bold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
-              <Palette className="w-3.5 h-3.5 text-emerald-500" />
-              {tr(lang, "سمة المنصة والمتاجر", "Accent Palette")}
-            </span>
+        <div className="absolute top-full mt-2 end-0 z-50 w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-slate-200 dark:border-[#1c382f] bg-white dark:bg-[#0b1b16] p-3.5 shadow-xl space-y-3 text-xs">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <span className="font-bold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+                <Palette className="w-3.5 h-3.5 spmp-identity-text shrink-0" />
+                <span className="truncate">{scopeTitle}</span>
+              </span>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                {activeShell === "admin"
+                  ? tr(lang, "سمة موحدة خاصة بلوحة الإدارة العليا", "Dedicated unified palette for Super Admin")
+                  : isStoreSurface
+                    ? tr(lang, "سمة معزولة خاصة بهذا المتجر وبوابته", "Isolated brand theme for this store")
+                    : tr(lang, "سمة الصفحة الرئيسية والسوق الموحد", "Theme for landing & unified marketplace")}
+              </p>
+            </div>
             <button
               type="button"
               onClick={() => setThemePopoverOpen(false)}
-              className="text-slate-400 hover:text-slate-600"
+              className="text-slate-400 hover:text-slate-600 dark:hover:text-white shrink-0"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
+
           <div className="grid grid-cols-2 gap-1.5">
-            {accents.map((ac) => (
-              <button
-                key={ac.id}
-                type="button"
-                onClick={() => setAccentTheme(ac.id)}
-                className={`px-2.5 py-1.5 rounded-lg border text-start font-semibold flex items-center gap-2 ${
-                  accentTheme === ac.id
-                    ? "border-emerald-500 bg-emerald-500/10 text-slate-900 dark:text-white"
-                    : "border-slate-200 dark:border-[#214237] text-slate-600 dark:text-slate-300"
-                }`}
-              >
-                <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${ac.swatch}`} />
-                <span className="truncate">{tr(lang, ac.labelAr, ac.labelEn)}</span>
-              </button>
-            ))}
+            {IDENTITY_THEME_CATALOG.map((ac) => {
+              const isSelected = accentTheme === ac.id;
+              return (
+                <button
+                  key={ac.id}
+                  type="button"
+                  onClick={() => handleSelectIdentityTheme(ac.id)}
+                  className={`px-2.5 py-2 rounded-lg border text-start font-semibold flex items-center gap-2 transition-colors ${
+                    isSelected
+                      ? "spmp-identity-border spmp-identity-soft text-slate-900 dark:text-white"
+                      : "border-slate-200 dark:border-[#214237] text-slate-600 dark:text-slate-300 hover:border-slate-400"
+                  }`}
+                >
+                  <span
+                    className="w-3 h-3 rounded-full shrink-0 ring-1 ring-black/10 dark:ring-white/20"
+                    style={{ backgroundColor: ac.accentHex }}
+                  />
+                  <span className="truncate">{tr(lang, ac.labelAr, ac.labelEn)}</span>
+                </button>
+              );
+            })}
           </div>
 
           <div className="pt-2 border-t border-slate-200 dark:border-[#1c382f] space-y-1.5">
@@ -2017,7 +2050,7 @@ export const HeaderStandaloneAndThemeControls: React.FC<{
                   onClick={() => setGlowIntensity(g.id)}
                   className={`px-2 py-1 rounded-lg border font-semibold text-center truncate ${
                     glowIntensity === g.id
-                      ? "border-emerald-500 bg-emerald-500/10 text-slate-900 dark:text-white"
+                      ? "spmp-identity-border spmp-identity-soft text-slate-900 dark:text-white"
                       : "border-slate-200 dark:border-[#214237] text-slate-600 dark:text-slate-300"
                   }`}
                 >

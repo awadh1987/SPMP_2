@@ -41,7 +41,14 @@ export type ShellId =
   | "workspace"
   | "admin";
 
-export type AccentThemeId = "emerald" | "cobalt" | "amber" | "teal";
+export type AccentThemeId =
+  | "emerald"
+  | "cobalt"
+  | "amber"
+  | "teal"
+  | "indigo"
+  | "violet"
+  | "rose";
 export type GlowIntensityId = "subtle" | "balanced" | "dynamic" | "off";
 
 export type OperationalModuleId =
@@ -81,12 +88,19 @@ export interface PlatformStudioConfig {
   showOfficialApps: boolean;
   kuraimiAccount: string;
   ewalletMerchantId: string;
+  jeebWallet?: string;
+  jawaliWallet?: string;
+  onecashWallet?: string;
+  bankIbanAccount?: string;
   supportPhone: string;
   supportWhatsapp: string;
   winExeVersion: string;
   androidApkVersion: string;
   defaultAccentTheme: AccentThemeId;
+  adminAccentTheme?: AccentThemeId;
   defaultGlowIntensity: GlowIntensityId;
+  platformLogoUrl?: string;
+  platformFaviconUrl?: string;
   platformPreApprovalRequired: boolean;
   allowInstantAutoActivation: boolean;
   updatedAt: string;
@@ -202,6 +216,11 @@ export interface StoreRecord {
   whatsapp: string;
   logoUrl?: string;
   logoDataUrl?: string;
+  faviconUrl?: string;
+  faviconDataUrl?: string;
+  primaryColor?: string;
+  secondaryColor?: string;
+  accentTheme?: AccentThemeId;
   ownerEmail?: string;
   defaultCurrency: Currency;
   planTier: PlanTierId;
@@ -226,6 +245,8 @@ export interface StoreRecord {
   portalPriceListNoteEn?: string;
   settlementAccountsText?: string;
   licenseSignature?: string;
+  customDomain?: string;
+  cnameVerified?: boolean;
 }
 
 export interface SaasPlanDefinition {
