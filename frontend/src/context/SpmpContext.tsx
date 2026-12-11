@@ -27,6 +27,10 @@ import {
   isAccentThemeId,
   normalizeIdentityTheme,
 } from "../utils/identityThemes.ts";
+import {
+  acquireSingleFlightLock,
+  fastFingerprintHash,
+} from "../utils/concurrencyGuard.ts";
 import type {
   AccentThemeId,
   ApprovalActionType,
@@ -587,6 +591,28 @@ interface SpmpContextValue {
   }) => Promise<void>;
   offlineArchModalOpen: boolean;
   setOfflineArchModalOpen: (open: boolean) => void;
+  // Global Branded 12-Spoke Identity Processing Feedback Window
+  globalProcessing: {
+    open: boolean;
+    status: "idle" | "loading" | "success" | "error";
+    title: string;
+    subtitle?: string;
+    brandDomain?: string;
+    brandName?: string;
+    brandLogoUrl?: string;
+    accentHex?: string;
+    step?: number;
+    totalSteps?: number;
+  };
+  triggerProcessingFeedback: (opts: {
+    titleAr: string;
+    titleEn: string;
+    subtitle?: string;
+    shellTarget?: ShellId;
+    storeSlug?: string;
+    durationMs?: number;
+  }) => void;
+  dismissProcessingFeedback: () => void;
 }
 
 const SpmpContext = createContext<SpmpContextValue | null>(null);
@@ -867,6 +893,12 @@ export const SpmpProvider: React.FC<{ children: React.ReactNode }> = ({ children
   ]);
   const [cartDrawerOpen, setCartDrawerOpen] = useState<boolean>(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [globalProcessing, setGlobalProcessing] = useState<SpmpContextValue["globalProcessing"]>({
+    open: false,
+    status: "idle",
+    title: "",
+  });
+  const processingTimerRef = React.useRef<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -1030,8 +1062,130 @@ export const SpmpProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const currentActorLabel = () => labelStaffRole("ar", activeStaffRole);
 
+  const dismissProcessingFeedback = () => {
+    if (processingTimerRef.current) {
+      window.clearInterval(processingTimerRef.current);
+      processingTimerRef.current = null;
+    }
+    setGlobalProcessing((prev) => ({ ...prev, open: false, status: "idle" }));
+  };
+
+  const triggerProcessingFeedback = (opts: {
+    titleAr: string;
+    titleEn: string;
+    subtitle?: string;
+    shellTarget?: ShellId;
+    storeSlug?: string;
+    durationMs?: number;
+  }) => {
+    if (typeof window === "undefined") return;
+    if (processingTimerRef.current) {
+      window.clearInterval(processingTimerRef.current);
+      processingTimerRef.current = null;
+    }
+    const targetShell = opts.shellTarget || activeShell;
+    const isTargetStore =
+      targetShell === "hub" ||
+      targetShell === "storefront" ||
+      targetShell === "portal" ||
+      targetShell === "store_login" ||
+      targetShell === "workspace";
+    const targetStoreObj = opts.storeSlug
+      ? state.stores.find((s) => s.slug === opts.storeSlug)
+      : isTargetStore
+        ? state.stores.find((s) => s.slug === activeStoreSlug)
+        : undefined;
+
+    const resolvedThemeId =
+      targetShell === "admin"
+        ? adminAccentTheme
+        : targetStoreObj
+          ? normalizeIdentityTheme(
+              targetStoreObj.accentTheme,
+              "emerald",
+              targetStoreObj.primaryColor
+            )
+          : platformAccentTheme;
+    const themeMeta = getIdentityThemeMeta(resolvedThemeId);
+
+    const brandDomain =
+      targetShell === "admin"
+        ? "admin.spareparts-ye.online"
+        : targetStoreObj
+          ? `${targetStoreObj.slug}.spareparts-ye.online`
+          : "spareparts-ye.online";
+    const brandLogoUrl = targetStoreObj
+      ? targetStoreObj.faviconDataUrl ||
+        targetStoreObj.logoDataUrl ||
+        targetStoreObj.faviconUrl ||
+        targetStoreObj.logoUrl ||
+        `/api/v1/brand/stores/${encodeURIComponent(targetStoreObj.slug)}/favicon.svg`
+      : state.platformConfig?.platformFaviconUrl ||
+        state.platformConfig?.platformLogoUrl ||
+        "/api/v1/brand/platform/favicon.svg";
+    const brandName = targetStoreObj
+      ? tr(lang, targetStoreObj.nameAr, targetStoreObj.nameEn)
+      : tr(
+          lang,
+          state.platformConfig?.platformBrandAr || "SPMP",
+          state.platformConfig?.platformBrandEn || "SPMP"
+        );
+
+    const totalSteps = 12;
+    const totalDuration = Math.max(220, Math.min(900, opts.durationMs ?? 380));
+    const stepInterval = Math.max(18, Math.round(totalDuration / totalSteps));
+    const displayTitle = lang === "ar" ? opts.titleAr : opts.titleEn;
+    const displaySub =
+      opts.subtitle ?? (lang === "ar" ? opts.titleEn : "Loading...");
+
+    let currentStep = 2;
+    setGlobalProcessing({
+      open: true,
+      status: "loading",
+      title: displayTitle,
+      subtitle: displaySub,
+      brandDomain,
+      brandName,
+      brandLogoUrl,
+      accentHex: targetStoreObj?.primaryColor || themeMeta.accentHex,
+      step: currentStep,
+      totalSteps,
+    });
+
+    processingTimerRef.current = window.setInterval(() => {
+      currentStep += 2;
+      if (currentStep >= totalSteps) {
+        if (processingTimerRef.current) {
+          window.clearInterval(processingTimerRef.current);
+          processingTimerRef.current = null;
+        }
+        setGlobalProcessing((prev) => ({ ...prev, step: totalSteps }));
+        window.setTimeout(() => {
+          setGlobalProcessing((prev) => ({ ...prev, open: false, status: "idle" }));
+        }, 85);
+      } else {
+        setGlobalProcessing((prev) => ({ ...prev, step: currentStep }));
+      }
+    }, stepInterval);
+  };
+
   const navigateTo = (shell: ShellId, storeSlug?: string) => {
     const targetSlug = storeSlug || activeStoreSlug;
+    if (shell === activeShell && targetSlug === activeStoreSlug) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    if (!acquireSingleFlightLock(`nav:${shell}:${targetSlug}`, 280)) {
+      return;
+    }
+    triggerProcessingFeedback({
+      titleAr: "جارٍ الانتقال...",
+      titleEn: "Loading...",
+      subtitle: "Loading...",
+      shellTarget: shell,
+      storeSlug: targetSlug,
+      durationMs: 360,
+    });
     if (storeSlug) {
       setActiveStoreSlugState(storeSlug);
     }
@@ -1129,6 +1283,33 @@ export const SpmpProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const placeOrderFromCart = (input: PlaceOrderInput): OrderRecord | null => {
     const storeCart = cart.filter((c) => c.storeSlug === input.storeSlug);
     if (storeCart.length === 0) return null;
+
+    const orderSig = fastFingerprintHash(
+      `${input.storeSlug}|${input.customerPhone}|${storeCart.map((c) => `${c.partId}:${c.quantity}`).join(",")}`
+    );
+    if (!acquireSingleFlightLock(`order:cart:${orderSig}`, 1500)) {
+      return null;
+    }
+
+    // Atomic concurrent stock availability check (prevents overselling when 1,000 buyers race on scarce SKUs)
+    for (const item of storeCart) {
+      const totals = getPartStockTotals(item.partId);
+      const part = state.parts.find((p) => p.id === item.partId);
+      if (part && totals.onHand > 0 && item.quantity > totals.available) {
+        showToast(
+          `الكمية المطلوبة للصنف ${part.sku} تتجاوز المتاح حالياً (${totals.available}) بسبب طلبات متزامنة`,
+          `Requested quantity for ${part.sku} exceeds real-time available stock (${totals.available})`
+        );
+        return null;
+      }
+    }
+
+    triggerProcessingFeedback({
+      titleAr: "جارٍ تثبيت وحجز الطلب...",
+      titleEn: "Reserving Stock & Placing Order...",
+      storeSlug: input.storeSlug,
+      durationMs: 420,
+    });
 
     const store = state.stores.find((s) => s.slug === input.storeSlug);
     const primaryWh = state.warehouses.find((w) => w.storeSlug === input.storeSlug);
@@ -1446,6 +1627,18 @@ export const SpmpProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const submitRfq = (input: SubmitRfqInput) => {
+    const rfqSig = fastFingerprintHash(
+      `${input.storeSlug}|${input.customerPhone}|${input.partName}|${input.skuOrOem}|${input.quantity}`
+    );
+    if (!acquireSingleFlightLock(`rfq:submit:${rfqSig}`, 1500)) {
+      return;
+    }
+    triggerProcessingFeedback({
+      titleAr: "جارٍ إرسال طلب التسعير...",
+      titleEn: "Submitting RFQ...",
+      storeSlug: input.storeSlug,
+      durationMs: 380,
+    });
     const ts = nowFormatted();
     const rfqNumber = `RFQ-2026-${Math.floor(710 + Math.random() * 280)}`;
     const localRfqId = `rfq-${Date.now()}`;
@@ -1793,6 +1986,18 @@ export const SpmpProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const submitPaymentProof = (input: SubmitPaymentProofInput) => {
+    const paySig = fastFingerprintHash(
+      `${input.storeSlug}|${input.scope}|${input.transferReference}|${input.amount}`
+    );
+    if (!acquireSingleFlightLock(`pay:proof:${paySig}`, 1800)) {
+      return;
+    }
+    triggerProcessingFeedback({
+      titleAr: "جارٍ توثيق إشعار السداد...",
+      titleEn: "Verifying Payment Proof...",
+      storeSlug: input.storeSlug,
+      durationMs: 400,
+    });
     const ts = nowFormatted();
     const prefix = input.scope === "buyer_order" ? "PAY-ORD" : "SUB-SAAS";
     const referenceCode = `${prefix}-${Math.floor(500 + Math.random() * 490)}`;
@@ -3509,6 +3714,15 @@ export const SpmpProvider: React.FC<{ children: React.ReactNode }> = ({ children
       .toLowerCase()
       .replace(/[^a-z0-9-]+/g, "-")
       .replace(/^-+|-+$/g, "");
+    if (!acquireSingleFlightLock(`store:create:${cleanSlug}`, 2000)) {
+      return false;
+    }
+    triggerProcessingFeedback({
+      titleAr: "جارٍ تأسيس المتجر المعزول...",
+      titleEn: "Provisioning Isolated Store...",
+      storeSlug: cleanSlug,
+      durationMs: 450,
+    });
     if (!cleanSlug || state.stores.some((s) => s.slug === cleanSlug)) {
       showToast(
         "معرّف المتجر مستخدم مسبقاً أو غير صالح",
@@ -5136,6 +5350,19 @@ export const SpmpProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const store = state.stores.find((s) => s.slug === input.storeSlug);
     if (!store || input.lines.length === 0) return null;
 
+    const wsOrderSig = fastFingerprintHash(
+      `${input.storeSlug}|${input.customerPhone}|${input.mode}|${JSON.stringify(input.lines)}`
+    );
+    if (!acquireSingleFlightLock(`order:workshop:${wsOrderSig}`, 1500)) {
+      return null;
+    }
+    triggerProcessingFeedback({
+      titleAr: "جارٍ إرسال طلب الورشة...",
+      titleEn: "Submitting Workshop Order...",
+      storeSlug: input.storeSlug,
+      durationMs: 420,
+    });
+
     const ts = nowFormatted();
     const prefix = input.storeSlug.slice(0, 3).toUpperCase();
     const orderNumber = `ORD-${prefix}-${Math.floor(1100 + Math.random() * 8800)}`;
@@ -6244,6 +6471,9 @@ export const SpmpProvider: React.FC<{ children: React.ReactNode }> = ({ children
         recordLocalOfflineOperation,
         offlineArchModalOpen,
         setOfflineArchModalOpen,
+        globalProcessing,
+        triggerProcessingFeedback,
+        dismissProcessingFeedback,
       }}
     >
       {children}

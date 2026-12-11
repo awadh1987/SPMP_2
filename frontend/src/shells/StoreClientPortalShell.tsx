@@ -44,6 +44,8 @@ import { PartSchematicSvg } from "../components/PartSchematicSvg.tsx";
 import { SpmpGoogleMapsHub } from "../components/SpmpGoogleMapsHub.tsx";
 import { SpmpRichChatPanel } from "../components/SpmpRichChatPanel.tsx";
 import { HeaderStandaloneAndThemeControls } from "../components/UniversalOperationsKit.tsx";
+import { WorldBrandDropdown } from "../components/WorldBrandDropdown.tsx";
+import { partMatchesWorldBrand } from "../data/worldBrandsCatalog.ts";
 import {
   useSpmp,
   type WorkshopPortalOrderLineInput,
@@ -225,6 +227,7 @@ export const StoreClientPortalShell: React.FC = () => {
   // Catalog Filter & Multi-Unit Selection State
   const [catalogSearch, setCatalogSearch] = useState("");
   const [catalogVertical, setCatalogVertical] = useState<"all" | PartVertical>("all");
+  const [catalogBrandFilter, setCatalogBrandFilter] = useState<string>("all");
   const [activeFleetFilterId, setActiveFleetFilterId] = useState<string>("");
   const [selectedUnitByPart, setSelectedUnitByPart] = useState<Record<string, PackagingUnitCode>>(
     {}
@@ -262,6 +265,7 @@ export const StoreClientPortalShell: React.FC = () => {
 
     return publishedStoreParts
       .filter((p) => (catalogVertical === "all" ? true : p.vertical === catalogVertical))
+      .filter((p) => (catalogBrandFilter === "all" ? true : partMatchesWorldBrand(p, catalogBrandFilter)))
       .filter((p) => {
         if (!fleetAsset) return true;
         const makeLower = (fleetAsset.makeModel || fleetAsset.label || "").toLowerCase();
@@ -299,7 +303,14 @@ export const StoreClientPortalShell: React.FC = () => {
             p.interchangeNumbers.some((ic) => normalizePartCode(ic).includes(norm)));
         return textHit || codeHit;
       });
-  }, [publishedStoreParts, catalogVertical, catalogSearch, activeClient, activeFleetFilterId]);
+  }, [
+    publishedStoreParts,
+    catalogVertical,
+    catalogBrandFilter,
+    catalogSearch,
+    activeClient,
+    activeFleetFilterId,
+  ]);
 
   // Tab 2: Commercial / Spare Parts Order Builder (Reference Image 6)
   const [orderMode, setOrderMode] = useState<"catalog" | "custom_rfq">("catalog");
@@ -875,6 +886,19 @@ export const StoreClientPortalShell: React.FC = () => {
             ))}
           </div>
 
+          <div className="w-full sm:w-64">
+            <WorldBrandDropdown
+              lang={lang}
+              value={catalogBrandFilter}
+              onChange={setCatalogBrandFilter}
+              partsForCounts={publishedStoreParts}
+              verticalFilter={catalogVertical}
+              allLabelAr="كل الشركات والمصانع العالمية"
+              allLabelEn="All World Brands & Factories"
+              compact
+            />
+          </div>
+
           <input
             type="text"
             value={catalogSearch}
@@ -884,7 +908,7 @@ export const StoreClientPortalShell: React.FC = () => {
               "بحث برقم OEM أو البديل أو الموديل أو kVA...",
               "Search SKU, OEM, interchange, model, kVA..."
             )}
-            className="w-full sm:w-64 px-3.5 py-2 text-xs rounded-lg border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#08130f] text-slate-900 dark:text-emerald-50 focus:outline-none focus:border-emerald-500"
+            className="w-full sm:w-60 px-3.5 py-2 text-xs rounded-lg border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#08130f] text-slate-900 dark:text-emerald-50 focus:outline-none focus:border-emerald-500"
           />
         </div>
       </div>

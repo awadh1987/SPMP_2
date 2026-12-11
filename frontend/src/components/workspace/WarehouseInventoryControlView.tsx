@@ -43,6 +43,8 @@ import {
   tr,
 } from "../../utils/formatters.ts";
 import { UniversalFormOpsBar } from "../UniversalOperationsKit.tsx";
+import { WorldBrandDropdown } from "../WorldBrandDropdown.tsx";
+import { partMatchesWorldBrand } from "../../data/worldBrandsCatalog.ts";
 import { RbacReadOnlyBanner } from "./RbacLockBadge.tsx";
 
 type WarehousePanelTab = "inventory_grid" | "bulk_import" | "transfers_count" | "branches_ledger";
@@ -138,6 +140,7 @@ export const WarehouseInventoryControlView: React.FC<WarehouseInventoryControlVi
 
   // Inventory Grid Filters & Multi-Selection
   const [searchQuery, setSearchQuery] = useState("");
+  const [brandFilter, setBrandFilter] = useState<string>("all");
   const [stockFilter, setStockFilter] = useState<"all" | "low" | "out" | "committed">("all");
   const [channelFilter, setChannelFilter] = useState<
     "all" | "client_portal" | "store_mkt" | "platform_mkt" | "internal_only"
@@ -290,6 +293,9 @@ export const WarehouseInventoryControlView: React.FC<WarehouseInventoryControlVi
     const norm = normalizePartCode(searchQuery);
 
     return inventoryRows.filter((row) => {
+      if (brandFilter !== "all" && !partMatchesWorldBrand(row.part, brandFilter)) {
+        return false;
+      }
       if (stockFilter === "low" && !(row.available > 0 && row.available <= row.minReorder)) {
         return false;
       }
@@ -321,7 +327,7 @@ export const WarehouseInventoryControlView: React.FC<WarehouseInventoryControlVi
       }
       return true;
     });
-  }, [inventoryRows, searchQuery, stockFilter, channelFilter]);
+  }, [inventoryRows, searchQuery, brandFilter, stockFilter, channelFilter]);
 
   const kpis = useMemo(() => {
     let totalOnHand = 0;
@@ -1276,9 +1282,9 @@ export const WarehouseInventoryControlView: React.FC<WarehouseInventoryControlVi
             </div>
           </div>
 
-          {/* Search, Stock Health & Isolated Channel Filter Bar */}
+          {/* Search, World Brand/Factory, Stock Health & Isolated Channel Filter Bar */}
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3 text-xs">
-            <div className="md:col-span-5 relative">
+            <div className="md:col-span-4 relative">
               <Search className="w-4 h-4 text-slate-400 absolute top-2.5 start-3 pointer-events-none" />
               <input
                 type="text"
@@ -1294,6 +1300,18 @@ export const WarehouseInventoryControlView: React.FC<WarehouseInventoryControlVi
             </div>
 
             <div className="md:col-span-3">
+              <WorldBrandDropdown
+                lang={lang}
+                value={brandFilter}
+                onChange={setBrandFilter}
+                partsForCounts={storeParts}
+                allLabelAr="كل الشركات والمصانع (+135)"
+                allLabelEn="All World Brands (135+)"
+                compact
+              />
+            </div>
+
+            <div className="md:col-span-2">
               <select
                 value={stockFilter}
                 onChange={(e) =>
@@ -1302,7 +1320,7 @@ export const WarehouseInventoryControlView: React.FC<WarehouseInventoryControlVi
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#0e221c]"
               >
                 <option value="all">
-                  {tr(lang, "حالة الرصيد: جميع الأصناف", "Stock Health: All SKUs")}
+                  {tr(lang, "حالة الرصيد: الكل", "Stock: All SKUs")}
                 </option>
                 <option value="low">
                   {tr(lang, "تحت حد الطلب (Low Stock)", "Low Stock (At/Below Min)")}
@@ -1316,7 +1334,7 @@ export const WarehouseInventoryControlView: React.FC<WarehouseInventoryControlVi
               </select>
             </div>
 
-            <div className="md:col-span-4">
+            <div className="md:col-span-3">
               <select
                 value={channelFilter}
                 onChange={(e) =>

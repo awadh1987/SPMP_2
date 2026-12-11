@@ -17,6 +17,11 @@ import { getAuthToken } from "../utils/authSession.ts";
 import { normalizeIdentityTheme } from "../utils/identityThemes.ts";
 import { createInitialSpmpState, type SpmpSeedState } from "../data/mockSpmpData.ts";
 
+import {
+  buildMutationIdempotencyKey,
+  coalescedGetFetch,
+} from "../utils/concurrencyGuard.ts";
+
 type Row = Record<string, unknown>;
 const token = () => getAuthToken();
 const num = (value: unknown, fallback = 0) => Number.isFinite(Number(value)) ? Number(value) : fallback;
@@ -25,7 +30,14 @@ const list = (value: unknown): Row[] => Array.isArray(value) ? value.filter((row
 
 export async function persistLiveAction(path: string, method: "POST" | "PATCH" | "PUT", payload: Row, storeSlug?: string, extraHeaders: Record<string, string> = {}): Promise<Row | undefined> {
   try {
-    const headers: Record<string, string> = { "Content-Type": "application/json", ...extraHeaders };
+    const idempotencyKey =
+      extraHeaders["X-Idempotency-Key"] ||
+      buildMutationIdempotencyKey(method, path, payload, storeSlug);
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      "X-Idempotency-Key": idempotencyKey,
+      ...extraHeaders,
+    };
     if (storeSlug) headers["X-Tenant-Slug"] = storeSlug;
     if (token()) headers["X-API-Key"] = token();
     const response = await fetch(path, { method, headers, body: JSON.stringify(payload) });
@@ -42,7 +54,7 @@ async function get(path: string, storeSlug?: string, auth = false): Promise<Row[
     const headers: Record<string, string> = {};
     if (storeSlug) headers["X-Tenant-Slug"] = storeSlug;
     if (auth && token()) headers["X-API-Key"] = token();
-    const response = await fetch(path, { headers });
+    const response = await coalescedGetFetch(path, headers);
     if (response.status === 401) return undefined;
     if (!response.ok) return undefined;
     const body: unknown = await response.json();

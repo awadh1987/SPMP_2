@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -19,6 +19,8 @@ import { StoreLogo } from "../components/BrandImages.tsx";
 import { PartSchematicSvg } from "../components/PartSchematicSvg.tsx";
 import { SpmpGoogleMapsHub } from "../components/SpmpGoogleMapsHub.tsx";
 import { HeaderStandaloneAndThemeControls } from "../components/UniversalOperationsKit.tsx";
+import { WorldBrandDropdown } from "../components/WorldBrandDropdown.tsx";
+import { partMatchesWorldBrand } from "../data/worldBrandsCatalog.ts";
 import { useSpmp } from "../context/SpmpContext.tsx";
 import {
   resolvePlatformLogo,
@@ -107,15 +109,22 @@ export const MarketplaceAndStorefrontShell: React.FC = () => {
     });
   }, [state.parts, visibleStores, isStorefront, activeStore.slug]);
 
-  const availableMakes = useMemo(() => {
-    const makes = new Set<string>();
-    for (const part of scopedParts) {
-      for (const f of part.fitments) {
-        if (f.make) makes.add(f.make);
+  useEffect(() => {
+    try {
+      const initSearch = sessionStorage.getItem("spmp_initial_search");
+      if (initSearch) {
+        setSearchQuery(initSearch);
+        sessionStorage.removeItem("spmp_initial_search");
       }
+      const initBrand = sessionStorage.getItem("spmp_initial_brand");
+      if (initBrand) {
+        setMakeFilter(initBrand);
+        sessionStorage.removeItem("spmp_initial_brand");
+      }
+    } catch {
+      // ignore storage errors
     }
-    return Array.from(makes).sort();
-  }, [scopedParts]);
+  }, []);
 
   const filteredParts = useMemo(() => {
     const rawTrim = searchQuery.trim().toLowerCase();
@@ -128,10 +137,7 @@ export const MarketplaceAndStorefrontShell: React.FC = () => {
       if (conditionFilter !== "all" && part.condition !== conditionFilter) return false;
 
       if (makeFilter !== "all") {
-        const hasMake = part.fitments.some(
-          (f) => f.make.toLowerCase() === makeFilter.toLowerCase()
-        );
-        if (!hasMake) return false;
+        if (!partMatchesWorldBrand(part, makeFilter)) return false;
       }
 
       if (parsedYear && Number.isFinite(parsedYear)) {
@@ -568,7 +574,7 @@ export const MarketplaceAndStorefrontShell: React.FC = () => {
           <div className="p-4 rounded-xl border border-slate-200 dark:border-[#1c382f] bg-slate-50 dark:bg-[#0d1f1a] space-y-3.5">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
               {/* Part-First Normalized Search */}
-              <div className="lg:col-span-5 relative">
+              <div className="lg:col-span-4 relative">
                 <Search className="w-4 h-4 text-slate-400 absolute top-3 start-3.5" />
                 <input
                   type="text"
@@ -576,28 +582,22 @@ export const MarketplaceAndStorefrontShell: React.FC = () => {
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={tr(
                     lang,
-                    "ابحث بالاسم أو رقم OEM/البديل بدون شرطات (مثال: 0446560320 أو SX460 أو Perkins)",
-                    "Search part name or normalized SKU/OEM/interchange (e.g. 0446560320, P553004, SX460)"
+                    "ابحث بالاسم أو رقم OEM/البديل بدون شرطات (مثال: 0446560320 أو SX460)",
+                    "Search part name or normalized SKU/OEM/interchange (e.g. 0446560320, SX460)"
                   )}
                   className="w-full ps-10 pe-3 py-2.5 text-xs sm:text-sm rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#091713] text-slate-900 dark:text-emerald-50 focus:outline-none focus:border-emerald-600"
                 />
               </div>
 
-              {/* Make / Manufacturer */}
-              <div className="lg:col-span-2">
-                <select
-                  aria-label={tr(lang, "الشركة الصانعة", "Make / Engine")}
+              {/* World Companies, Factories & Brands Ready Dropdown */}
+              <div className="lg:col-span-3">
+                <WorldBrandDropdown
+                  lang={lang}
                   value={makeFilter}
-                  onChange={(e) => setMakeFilter(e.target.value)}
-                  className="w-full px-3 py-2.5 text-xs sm:text-sm rounded-lg border border-slate-300 dark:border-[#214237] bg-white dark:bg-[#091713] text-slate-800 dark:text-emerald-50 focus:outline-none focus:border-emerald-600"
-                >
-                  <option value="all">{tr(lang, "كل الشركات والمحركات", "All Makes / Engines")}</option>
-                  {availableMakes.map((mk) => (
-                    <option key={mk} value={mk}>
-                      {mk}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setMakeFilter}
+                  partsForCounts={scopedParts}
+                  verticalFilter={verticalFilter}
+                />
               </div>
 
               {/* Model Year */}
@@ -718,16 +718,26 @@ export const MarketplaceAndStorefrontShell: React.FC = () => {
         {filteredParts.length === 0 ? (
           <div className="p-12 rounded-xl border border-slate-200 dark:border-[#1c382f] bg-white dark:bg-[#0b1b16] text-center space-y-3">
             <p className="text-base font-bold text-slate-900 dark:text-emerald-50">
-              {tr(lang, "لا توجد قطع غيار مطابقة لمعايير البحث الحالية", "No spare parts match your active filters")}
+              {makeFilter !== "all"
+                ? tr(
+                    lang,
+                    `لا توجد أصناف منشورة حالياً لشركة / مصنع (${makeFilter}) ضمن الفلاتر المختارة`,
+                    `No published parts currently in stock for (${makeFilter}) with your active filters`
+                  )
+                : tr(
+                    lang,
+                    "لا توجد قطع غيار مطابقة لمعايير البحث الحالية",
+                    "No spare parts match your active filters"
+                  )}
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
               {tr(
                 lang,
-                "جرب مسح الفلاتر أو إرسال طلب تسعير خاص (RFQ) برقم الشاصي أو قدرة المولد عبر بوابة عملاء المتجر.",
-                "Reset filters to view all indexed OEM parts, or submit a custom VIN/kVA RFQ via the Store Client Portal."
+                "يمكنك طلب تسعير وتوريد خاص (RFQ) لأي قطعة من هذه الشركة أو المصنع عبر بوابة عملاء المتجر أو إعادة ضبط الفلاتر.",
+                "You can submit a direct custom supply & RFQ order for this world company/factory via the Store Client Portal or reset filters."
               )}
             </p>
-            <div className="flex items-center justify-center gap-3 pt-2">
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
               <button
                 type="button"
                 onClick={resetFilters}
@@ -735,14 +745,15 @@ export const MarketplaceAndStorefrontShell: React.FC = () => {
               >
                 {tr(lang, "عرض جميع القطع", "Reset Search Filters")}
               </button>
-              <a
-                href={`/portal/${encodeURIComponent(activeStore.slug)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-4 py-2 rounded-lg border border-slate-300 dark:border-[#214237] text-xs font-semibold"
+              <button
+                type="button"
+                onClick={() => navigateTo("portal", activeStore.slug)}
+                className="px-4 py-2 rounded-lg border border-slate-300 dark:border-[#214237] hover:border-emerald-600 text-xs font-semibold"
               >
-                {tr(lang, "طلب عرض سعر (RFQ)", "Request a Quote (RFQ)")}
-              </a>
+                {makeFilter !== "all"
+                  ? tr(lang, `طلب عرض سعر لقطع ${makeFilter} (RFQ)`, `Request ${makeFilter} Quote (RFQ)`)
+                  : tr(lang, "طلب عرض سعر (RFQ)", "Request a Quote (RFQ)")}
+              </button>
             </div>
           </div>
         ) : (

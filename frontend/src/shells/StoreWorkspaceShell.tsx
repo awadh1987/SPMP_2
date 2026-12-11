@@ -60,6 +60,8 @@ import {
 } from "../components/workspace/WarehouseInventoryControlView.tsx";
 import { ProcessingModal, type ProcessingStatus } from "../components/ProcessingModal.tsx";
 import { AuthSignInCard, type LoginSuccessPayload } from "../components/AuthSignInCard.tsx";
+import { WorldBrandDropdown } from "../components/WorldBrandDropdown.tsx";
+import { partMatchesWorldBrand } from "../data/worldBrandsCatalog.ts";
 import {
   authHeaders,
   clearAuthToken,
@@ -353,6 +355,7 @@ export const StoreWorkspaceShell: React.FC = () => {
 
   // Catalog & Add Part Modal state
   const [catalogSearch, setCatalogSearch] = useState("");
+  const [catalogBrandFilter, setCatalogBrandFilter] = useState<string>("all");
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [newSku, setNewSku] = useState("SAN-FLT-905");
   const [newOem, setNewOem] = useState("90915-YZZD4");
@@ -510,9 +513,12 @@ export const StoreWorkspaceShell: React.FC = () => {
   const filteredStoreParts = useMemo(() => {
     const raw = catalogSearch.trim().toLowerCase();
     const norm = normalizePartCode(catalogSearch);
-    if (!raw) return storeParts;
-    return storeParts.filter(
-      (p) =>
+    return storeParts.filter((p) => {
+      if (catalogBrandFilter !== "all" && !partMatchesWorldBrand(p, catalogBrandFilter)) {
+        return false;
+      }
+      if (!raw) return true;
+      return (
         p.nameAr.toLowerCase().includes(raw) ||
         p.nameEn.toLowerCase().includes(raw) ||
         p.brand.toLowerCase().includes(raw) ||
@@ -520,8 +526,9 @@ export const StoreWorkspaceShell: React.FC = () => {
           (normalizePartCode(p.sku).includes(norm) ||
             normalizePartCode(p.oemNumber).includes(norm) ||
             p.interchangeNumbers.some((ic) => normalizePartCode(ic).includes(norm))))
-    );
-  }, [storeParts, catalogSearch]);
+      );
+    });
+  }, [storeParts, catalogSearch, catalogBrandFilter]);
 
   const storeBuckets = useMemo(
     () => state.stockBuckets.filter((b) => b.storeSlug === activeStore.slug),
@@ -1826,6 +1833,17 @@ export const StoreWorkspaceShell: React.FC = () => {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <div className="w-56">
+                      <WorldBrandDropdown
+                        lang={lang}
+                        value={catalogBrandFilter}
+                        onChange={setCatalogBrandFilter}
+                        partsForCounts={storeParts}
+                        allLabelAr="كل الشركات والمصانع (+135)"
+                        allLabelEn="All World Brands (135+)"
+                        compact
+                      />
+                    </div>
                     <input
                       type="text"
                       value={catalogSearch}
@@ -3356,13 +3374,17 @@ export const StoreWorkspaceShell: React.FC = () => {
               </div>
               <div>
                 <label className="block font-semibold mb-1">
-                  {tr(lang, "العلامة التجارية", "Brand")}
+                  {tr(lang, "الشركة / المصنع / العلامة التجارية", "World Brand / Factory")}
                 </label>
-                <input
-                  type="text"
+                <WorldBrandDropdown
+                  lang={lang}
                   value={newBrand}
-                  onChange={(e) => setNewBrand(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#0e221c]"
+                  onChange={setNewBrand}
+                  partsForCounts={storeParts}
+                  verticalFilter={newVertical}
+                  allowAllOption={false}
+                  allowCustomInput
+                  compact
                 />
               </div>
               <div>
@@ -3453,13 +3475,17 @@ export const StoreWorkspaceShell: React.FC = () => {
                   {tr(lang, "الشركة والموديل والسنوات", "Make, Model & Years")}
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                  <input
-                    type="text"
-                    value={newMake}
-                    onChange={(e) => setNewMake(e.target.value)}
-                    placeholder="Make"
-                    className="px-2 py-2 rounded-lg border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#0e221c]"
-                  />
+                  <div className="col-span-2 sm:col-span-1">
+                    <WorldBrandDropdown
+                      lang={lang}
+                      value={newMake}
+                      onChange={setNewMake}
+                      verticalFilter={newVertical}
+                      allowAllOption={false}
+                      allowCustomInput
+                      compact
+                    />
+                  </div>
                   <input
                     type="text"
                     value={newModel}

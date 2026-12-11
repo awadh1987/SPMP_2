@@ -29,6 +29,7 @@ import {
 import { StoreLogo } from "../components/BrandImages.tsx";
 import { SpmpGoogleMapsHub } from "../components/SpmpGoogleMapsHub.tsx";
 import { HeaderStandaloneAndThemeControls } from "../components/UniversalOperationsKit.tsx";
+import { WorldBrandDropdown } from "../components/WorldBrandDropdown.tsx";
 import { useSpmp, type InstantProvisionResult } from "../context/SpmpContext.tsx";
 import type { Currency, PaymentMethod, PlanTierId } from "../types/spmp.ts";
 import { formatMoney, tr } from "../utils/formatters.ts";
@@ -71,8 +72,9 @@ export const LandingShell: React.FC = () => {
   const [verifiedDoc, setVerifiedDoc] = useState<QrVerifiedDocumentResult | null>(null);
   const [verifyNotFound, setVerifyNotFound] = useState(false);
 
-  // Quick OEM cross-store search state
+  // Quick OEM & World Brand/Factory cross-store search state
   const [oemLookup, setOemLookup] = useState("");
+  const [landingBrandFilter, setLandingBrandFilter] = useState("all");
 
   // Active merchant portals filter
   const [storeSearch, setStoreSearch] = useState("");
@@ -191,12 +193,19 @@ export const LandingShell: React.FC = () => {
   const handleOemSearch = (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = oemLookup.trim();
-    if (cleaned) {
-      try {
+    try {
+      if (cleaned) {
         sessionStorage.setItem("spmp_initial_search", cleaned);
-      } catch {
-        // ignore
+      } else {
+        sessionStorage.removeItem("spmp_initial_search");
       }
+      if (landingBrandFilter && landingBrandFilter !== "all") {
+        sessionStorage.setItem("spmp_initial_brand", landingBrandFilter);
+      } else {
+        sessionStorage.removeItem("spmp_initial_brand");
+      }
+    } catch {
+      // ignore
     }
     navigateTo("marketplace");
   };
@@ -494,7 +503,7 @@ export const LandingShell: React.FC = () => {
             {cfg.showOemQuickSearch && (
               <form
                 onSubmit={handleOemSearch}
-                className="flex flex-wrap items-center gap-2 pt-1 max-w-xl"
+                className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1 max-w-2xl"
               >
                 <input
                   type="text"
@@ -502,17 +511,28 @@ export const LandingShell: React.FC = () => {
                   onChange={(e) => setOemLookup(e.target.value)}
                   placeholder={tr(
                     lang,
-                    "ابحث برقم القطعة OEM أو البديل أو قدرة المولد kVA في السوق الموحد...",
-                    "Search OEM number, cross-reference, or generator kVA across stores..."
+                    "ابحث برقم القطعة OEM أو البديل أو قدرة المولد kVA...",
+                    "Search OEM number, cross-reference, or generator kVA..."
                   )}
-                  className="flex-1 min-w-[220px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111c30] text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                  className="sm:col-span-5 px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111c30] text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
+                <div className="sm:col-span-4">
+                  <WorldBrandDropdown
+                    lang={lang}
+                    value={landingBrandFilter}
+                    onChange={setLandingBrandFilter}
+                    partsForCounts={state.parts.filter((p) => p.isPublished)}
+                    allLabelAr="كل الشركات والمصانع (+135)"
+                    allLabelEn="All World Brands (135+)"
+                    compact
+                  />
+                </div>
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+                  className="sm:col-span-3 spmp-identity-btn inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
                 >
                   <Search className="w-3.5 h-3.5" />
-                  <span>{tr(lang, "بحث في السوق الموحد", "Search Marketplace")}</span>
+                  <span>{tr(lang, "بحث في السوق", "Search Market")}</span>
                 </button>
               </form>
             )}

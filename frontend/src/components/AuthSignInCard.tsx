@@ -37,6 +37,10 @@ import {
   resolveStoreLogo,
   useStoreBranding,
 } from "../utils/storeBranding.tsx";
+import {
+  acquireSingleFlightLock,
+  releaseSingleFlightLock,
+} from "../utils/concurrencyGuard.ts";
 
 export interface LoginSuccessPayload {
   access_token: string;
@@ -63,7 +67,7 @@ const inputCls =
   "w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-[#214237] bg-slate-50 dark:bg-[#08130f] text-sm text-slate-900 dark:text-emerald-50 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/25 transition-colors";
 const labelCls = "block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5";
 const primaryBtn =
-  "w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors";
+  "spmp-identity-btn w-full py-2.5 px-4 rounded-xl disabled:opacity-60 text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors";
 
 const detailOf = (data: unknown, fallback: string): string => {
   const detail = (data as { detail?: unknown } | null)?.detail;
@@ -101,6 +105,8 @@ export const AuthSignInCard: React.FC<AuthSignInCardProps> = ({
     navigateTo,
     localDbTelemetry,
     setOfflineArchModalOpen,
+    triggerProcessingFeedback,
+    dismissProcessingFeedback,
   } = spmp;
   const storeBranding = useStoreBranding(storeMode ? activeStore.slug : null);
 
@@ -161,9 +167,19 @@ export const AuthSignInCard: React.FC<AuthSignInCardProps> = ({
 
   const handleLogin = async (event: React.FormEvent) => {
     event.preventDefault();
+    const lockKey = `auth-login:${identifier.trim().toLowerCase()}`;
+    if (!acquireSingleFlightLock(lockKey, 1600)) return;
     setBusy(true);
     setError("");
     setInfo("");
+    triggerProcessingFeedback({
+      titleAr: "جارٍ الانتقال...",
+      titleEn: "Signing in & Loading...",
+      subtitle: "Loading...",
+      shellTarget: spmp.activeShell === "admin" ? "admin" : storeMode ? "workspace" : spmp.activeShell,
+      storeSlug: storeMode ? activeStore.slug : undefined,
+      durationMs: 650,
+    });
     try {
       const response = await fetch("/api/v1/auth/login", {
         method: "POST",
@@ -176,6 +192,7 @@ export const AuthSignInCard: React.FC<AuthSignInCardProps> = ({
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.access_token) {
+        dismissProcessingFeedback();
         setError(
           detailOf(
             data,
@@ -191,11 +208,16 @@ export const AuthSignInCard: React.FC<AuthSignInCardProps> = ({
       setAuthToken(String(data.access_token), "session");
       setPassword("");
       const rejection = await onSignedIn(data as LoginSuccessPayload);
-      if (typeof rejection === "string" && rejection) setError(rejection);
+      if (typeof rejection === "string" && rejection) {
+        dismissProcessingFeedback();
+        setError(rejection);
+      }
     } catch {
+      dismissProcessingFeedback();
       setError(tr(lang, "تعذر الاتصال بالخادم.", "Could not reach the server."));
     } finally {
       setBusy(false);
+      releaseSingleFlightLock(lockKey, 250);
     }
   };
 

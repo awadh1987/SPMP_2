@@ -43,6 +43,7 @@ import {
 } from "../components/AuthSignInCard.tsx";
 import { AdminBackupsRecoveryPanel } from "../components/admin/AdminBackupsRecoveryPanel.tsx";
 import { AdminCommunicationsHub } from "../components/admin/AdminCommunicationsHub.tsx";
+import { AdminConcurrencyBenchmarkCard } from "../components/admin/AdminConcurrencyBenchmarkCard.tsx";
 import { AdminOnboardingAndWorkspacesHub } from "../components/admin/AdminOnboardingAndWorkspacesHub.tsx";
 import { StoreLogo, UserAvatar } from "../components/BrandImages.tsx";
 import { ProcessingModal, type ProcessingStatus } from "../components/ProcessingModal.tsx";
@@ -2194,6 +2195,9 @@ export const PlatformAdminShell: React.FC = () => {
                   </div>
                 </div>
               </div>
+
+              {/* 1,000+ Concurrent Users & Double-Click Protection Live Monitor + Stress Test */}
+              <AdminConcurrencyBenchmarkCard lang={lang} />
             </section>
           )}
 
