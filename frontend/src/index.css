@@ -1,0 +1,373 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* CSS Houdini angle custom property for GPU-smooth rotating perimeter light-line cycles */
+@property --spmp-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes spmpLineCycleSpin {
+  to {
+    --spmp-angle: 360deg;
+  }
+}
+
+:root {
+  --spmp-accent-500: #10b981;
+  --spmp-accent-600: #059669;
+  --spmp-accent-400: #34d399;
+  --spmp-glow-rgb: 16, 185, 129;
+  --spmp-glow-peak: #6ee7b7;
+  --spmp-spotlight-alpha: 0.11;
+  --spmp-line-alpha: 0.85;
+}
+
+html[data-accent="cobalt"] {
+  --spmp-accent-500: #3b82f6;
+  --spmp-accent-600: #2563eb;
+  --spmp-accent-400: #60a5fa;
+  --spmp-glow-rgb: 59, 130, 246;
+  --spmp-glow-peak: #93c5fd;
+}
+
+html[data-accent="amber"] {
+  --spmp-accent-500: #f59e0b;
+  --spmp-accent-600: #d97706;
+  --spmp-accent-400: #fbbf24;
+  --spmp-glow-rgb: 245, 158, 11;
+  --spmp-glow-peak: #fde68a;
+}
+
+html[data-accent="teal"] {
+  --spmp-accent-500: #06b6d4;
+  --spmp-accent-600: #0891b2;
+  --spmp-accent-400: #22d3ee;
+  --spmp-glow-rgb: 6, 182, 212;
+  --spmp-glow-peak: #a5f3fc;
+}
+
+html[data-glow="subtle"] {
+  --spmp-spotlight-alpha: 0.06;
+  --spmp-line-alpha: 0.52;
+}
+
+html[data-glow="balanced"] {
+  --spmp-spotlight-alpha: 0.12;
+  --spmp-line-alpha: 0.88;
+}
+
+html[data-glow="dynamic"] {
+  --spmp-spotlight-alpha: 0.18;
+  --spmp-line-alpha: 1;
+}
+
+html[data-glow="off"] {
+  --spmp-spotlight-alpha: 0;
+  --spmp-line-alpha: 0;
+}
+
+@layer base {
+  html {
+    font-family: "Cairo", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  }
+
+  html[lang="en"] {
+    font-family: "Plus Jakarta Sans", "Cairo", system-ui, -apple-system, sans-serif;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* ============================================================================
+   SPMP Next-Gen Lightable Hover & Lighten Line Cycle Engine
+   Applies across Cards, Tabs, and Interactive Buttons on Platform & All Stores
+   Uses 0-specificity :where() so Tailwind layout utilities (absolute/fixed/etc.)
+   always retain full precedence, and uses compositor-friendly border masking.
+   ============================================================================ */
+
+/* 1. Cards across Platform & Stores: cursor-reactive lightable sheen + rotating 1px border cycle on hover/focus-within */
+:where(
+  .spmp-card,
+  .spmp-cycle-card,
+  main section.rounded-xl,
+  main section.rounded-2xl,
+  main article.rounded-xl,
+  main div.rounded-2xl.border,
+  main div.rounded-xl.border:not(table *):not(.divide-y)
+) {
+  position: relative;
+  transition: border-color 170ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 170ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 170ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Cursor-tracked radial lightable surface hover */
+:where(
+  .spmp-card,
+  .spmp-cycle-card,
+  main section.rounded-xl,
+  main section.rounded-2xl,
+  main article.rounded-xl,
+  main div.rounded-2xl.border,
+  main div.rounded-xl.border:not(table *):not(.divide-y)
+)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  background: radial-gradient(
+    420px circle at var(--spmp-mx, 50%) var(--spmp-my, 0%),
+    rgba(var(--spmp-glow-rgb), var(--spmp-spotlight-alpha)),
+    transparent 65%
+  );
+}
+
+/* Traveling 1px perimeter lighten-line cycle masked strictly to the border edge */
+:where(
+  .spmp-card,
+  .spmp-cycle-card,
+  main section.rounded-xl,
+  main section.rounded-2xl,
+  main article.rounded-xl,
+  main div.rounded-2xl.border,
+  main div.rounded-xl.border:not(table *):not(.divide-y)
+)::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1.25px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  background: conic-gradient(
+    from var(--spmp-angle),
+    transparent 52%,
+    rgba(var(--spmp-glow-rgb), calc(var(--spmp-line-alpha) * 0.35)) 76%,
+    rgba(var(--spmp-glow-rgb), var(--spmp-line-alpha)) 91%,
+    var(--spmp-glow-peak) 96%,
+    transparent 100%
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+:where(
+  .spmp-card,
+  .spmp-cycle-card,
+  main section.rounded-xl,
+  main section.rounded-2xl,
+  main article.rounded-xl,
+  main div.rounded-2xl.border,
+  main div.rounded-xl.border:not(table *):not(.divide-y)
+):hover::after,
+:where(.spmp-cycle-always)::after {
+  opacity: 1;
+}
+
+:where(
+  .spmp-card,
+  .spmp-cycle-card,
+  main section.rounded-xl,
+  main section.rounded-2xl,
+  main article.rounded-xl,
+  main div.rounded-2xl.border,
+  main div.rounded-xl.border:not(table *):not(.divide-y)
+):hover::before,
+:where(
+  .spmp-card,
+  .spmp-cycle-card,
+  main div.rounded-2xl.border
+):focus-within::before,
+:where(.spmp-cycle-always)::before {
+  opacity: 1;
+  animation: spmpLineCycleSpin 3.6s linear infinite;
+}
+
+/* 2. Buttons & Interactive Tabs: crisp lightable hover & perimeter line cycle */
+:where(
+  button:not(:disabled):not(.absolute):not(.fixed):not(.sticky),
+  a.rounded-lg:not(.absolute),
+  a.rounded-xl:not(.absolute)
+) {
+  position: relative;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+:where(
+  button.rounded-lg:not(:disabled):not(.absolute):not(.fixed):not(.sticky),
+  button.rounded-xl:not(:disabled):not(.absolute):not(.fixed):not(.sticky),
+  button.rounded-md:not(:disabled):not(.absolute):not(.fixed):not(.sticky),
+  a.rounded-lg:not(.absolute),
+  a.rounded-xl:not(.absolute)
+)::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1.25px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  background: conic-gradient(
+    from var(--spmp-angle),
+    transparent 45%,
+    rgba(var(--spmp-glow-rgb), calc(var(--spmp-line-alpha) * 0.45)) 74%,
+    var(--spmp-glow-peak) 93%,
+    transparent 100%
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+:where(
+  button.rounded-lg:not(:disabled):not(.absolute):not(.fixed):not(.sticky),
+  button.rounded-xl:not(:disabled):not(.absolute):not(.fixed):not(.sticky),
+  button.rounded-md:not(:disabled):not(.absolute):not(.fixed):not(.sticky),
+  a.rounded-lg:not(.absolute),
+  a.rounded-xl:not(.absolute)
+):hover::before,
+:where(
+  aside nav button[aria-current="page"],
+  button[aria-selected="true"]
+)::before {
+  opacity: 1;
+  animation: spmpLineCycleSpin 2.4s linear infinite;
+}
+
+:where(
+  button.rounded-lg:not(:disabled):not(.absolute):not(.fixed):not(.sticky),
+  button.rounded-xl:not(:disabled):not(.absolute):not(.fixed):not(.sticky)
+):hover {
+  box-shadow: 0 0 18px -6px rgba(var(--spmp-glow-rgb), 0.45);
+}
+
+:where(
+  button.rounded-lg:not(:disabled):not(.absolute):not(.fixed):not(.sticky),
+  button.rounded-xl:not(:disabled):not(.absolute):not(.fixed):not(.sticky)
+):active {
+  transform: scale(0.985);
+}
+
+/* Dynamic Multi-Accent Theme Mapping for Primary Action Surfaces when non-emerald accent is selected */
+html[data-accent="cobalt"] .bg-emerald-600 {
+  background-color: #2563eb;
+}
+html[data-accent="cobalt"] .hover\:bg-emerald-700:hover,
+html[data-accent="cobalt"] .hover\:bg-emerald-500:hover {
+  background-color: #1d4ed8;
+}
+html[data-accent="cobalt"] .border-emerald-500,
+html[data-accent="cobalt"] .border-emerald-600 {
+  border-color: #3b82f6;
+}
+
+html[data-accent="amber"] .bg-emerald-600 {
+  background-color: #d97706;
+}
+html[data-accent="amber"] .hover\:bg-emerald-700:hover,
+html[data-accent="amber"] .hover\:bg-emerald-500:hover {
+  background-color: #b45309;
+}
+html[data-accent="amber"] .border-emerald-500,
+html[data-accent="amber"] .border-emerald-600 {
+  border-color: #f59e0b;
+}
+
+html[data-accent="teal"] .bg-emerald-600 {
+  background-color: #0891b2;
+}
+html[data-accent="teal"] .hover\:bg-emerald-700:hover,
+html[data-accent="teal"] .hover\:bg-emerald-500:hover {
+  background-color: #0e7490;
+}
+html[data-accent="teal"] .border-emerald-500,
+html[data-accent="teal"] .border-emerald-600 {
+  border-color: #06b6d4;
+}
+
+/* Respect prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  *::before,
+  *::after {
+    animation: none !important;
+  }
+}
+
+/* Optional High-Contrast Mode (OFF by default; activated only when data-contrast="high" is set on html) */
+html[data-contrast="high"]:not(.dark) body {
+  background-color: #ffffff;
+  color: #000000;
+}
+
+html[data-contrast="high"].dark body {
+  background-color: #000000;
+  color: #ffffff;
+}
+
+html[data-contrast="high"] *:focus-visible {
+  outline: 3px solid var(--spmp-accent-600);
+  outline-offset: 2px;
+}
+
+html[data-contrast="high"].dark *:focus-visible {
+  outline: 3px solid #facc15;
+  outline-offset: 2px;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+
+  *::before,
+  *::after {
+    display: none !important;
+    animation: none !important;
+  }
+
+  body:has(.spmp-print-modal) > #root > div > *:not(:has(.spmp-print-modal)) {
+    display: none !important;
+  }
+
+  .spmp-print-modal {
+    position: static !important;
+    inset: auto !important;
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    display: block !important;
+  }
+
+  .spmp-print-sheet {
+    max-width: 100% !important;
+    width: 100% !important;
+    margin: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 12mm !important;
+  }
+}
